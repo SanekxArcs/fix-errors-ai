@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="FixErrorsAI.Views.PromptsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="28,20,28,28" Spacing="20" MaxWidth="900">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="2">
+                    <TextBlock Text="System prompts" Style="{StaticResource PageTitle}" />
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Text="Edit the instruction sent to the AI for each action. Changes save automatically." />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Bottom">
+                    <TextBlock x:Name="CustomStatus" VerticalAlignment="Center" Style="{StaticResource Muted}" />
+                    <Button x:Name="ResetAllButton" Content="Reset all prompts" IsEnabled="False" Click="ResetAll_Click" />
+                </StackPanel>
+            </Grid>
+
+            <StackPanel x:Name="List" Spacing="12" />
+
+            <StackPanel Spacing="8">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Actions without a prompt" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Style="{StaticResource Muted}" Text="These actions don't use an editable instruction." />
+                </StackPanel>
+                <StackPanel x:Name="NoPromptList" Spacing="8" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

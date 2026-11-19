@@ -1,0 +1,263 @@
+using System.Net;
+using System.Text;
+using FixErrors.Core;
+using Xunit;
+
+namespace FixErrors.Core.Tests;
+
+public class TranslitTests
+{
+    [Theory]
+    [InlineData("ghbdsn", "привіт")]
+    [InlineData("привіт", "ghbdsn")]
+    [InlineData("Руддщб цщкдв", "Hello, world")]
+    [InlineData("12345 !?", "12345 !?")]
+    public void ConvertsBetweenLayouts(string input, string expected) =>
+        Assert.Equal(expected, Translit.Convert(input));
+}
+
+public class LearningTests
+{
+    [Fact]
+    public void TokensJoinBackToTheText()
+    {
+        const string text = "Don't  stop, it's well-known… 😀 ok";
+        Assert.Equal(text, string.Concat(Learning.Tokenize(text)));
+    }
+
+    [Fact]
+    public void FindsSpellingAndPunctuation()
+    {
+        var result = Learning.ExtractCorrections("I recieve teh letter today", "I receive the letter, today")!;
+        Assert.Contains(result.Corrections, c => c is { Kind: "spelling", From: "recieve", To: "receive" });
+        Assert.Contains(result.Corrections, c => c is { Kind: "spelling", From: "teh", To: "the" });
+        Assert.Contains(result.Corrections, c => c is { Kind: "punctuation", From: "", To: "," });
+        Assert.True(result.Similarity >= Learning.MinSimilarity);
+    }
+
+    [Theory]
+    [InlineData("hello", "Hello", "capitalization")]
+    [InlineData("", "the", "missing")]
+    [InlineData("the", "", "extra")]
+    [InlineData("in", "on", "wording")]
+    [InlineData("walk", "walked", "wording")]
+    [InlineData("freind", "friend", "spelling")]
+    public void ClassifiesWordChanges(string from, string to, string kind) =>
+        Assert.Equal(kind, Learning.ClassifyWordChange(from, to));
+
+    [Fact]
+    public void SummaryNamesTheFixes()
+    {
+        Assert.Equal("Done! Nothing needed fixing.", Learning.FixSummaryMessage("same", "same"));
+        Assert.Equal("Done! 1 fix: teh → the", Learning.FixSummaryMessage("teh cat sat", "the cat sat"));
+        Assert.Equal("Done!", Learning.FixSummaryMessage("one two three four", "completely different words here now"));
+    }
+
+    [Fact]
+    public void DictionaryCountsRepeatedMistakes()
+    {
+        var mistakes = new Mistakes();
+        Learning.AddEdit(mistakes, "teh cat sat", "the cat sat", "2026-01-01T00:00:00Z");
+        Learning.AddEdit(mistakes, "teh dog ran", "the dog ran", "2026-01-02T00:00:00Z");
+        var top = Assert.Single(Learning.Top(mistakes));
+        Assert.Equal(2, top.Count);
+        Assert.Equal(2, mistakes.Analyzed);
+        Assert.Equal("2026-01-02T00:00:00Z", top.Last);
+    }
+}
+
+public class HotkeyTests
+{
+    [Theory]
+    [InlineData("Alt+Shift+F", "Alt+Shift+F")]
+    [InlineData("shift + alt + l", "Alt+Shift+L")]
+    [InlineData("Ctrl+Alt+F12", "Ctrl+Alt+F12")]
+    [InlineData("Alt+Shift+Escape", "Alt+Shift+Esc")]
+    [InlineData("Ctrl+Win+;", "Ctrl+Win+;")]
+    public void ParsesAndFormats(string input, string expected)
+    {
+        Assert.True(Hotkey.TryParse(input, out var hotkey));
+        Assert.Equal(expected, hotkey.ToString());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("F")]
+    [InlineData("Alt+Shift")]
+    [InlineData("Alt+F+G")]
+    [InlineData("Alt+Nope")]
+    public void RejectsUnusableShortcuts(string input) => Assert.False(Hotkey.TryParse(input, out _));
+}
+
+public sealed class StoreFixture : IDisposable
+{
+    public string Dir { get; } = Path.Combine(Path.GetTempPath(), "fix-errors-tests-" + Guid.NewGuid().ToString("N"));
+    public AppStore Store { get; }
+    public StoreFixture() => Store = new AppStore(Dir);
+    public void Dispose() { try { Directory.Delete(Dir, true); } catch { } }
+}
+
+public class StoreTests
+{
+    private static HistoryEntry Entry(int i) => new()
+    {
+        Timestamp = DateTimeOffset.UnixEpoch.AddMinutes(i).ToString("o"),
+        Original = "teh text " + i, Fixed = "the text " + i, Action = "fixGrammar",
+        Tokens = new TokenUsage { Total = 10 }, ResponseTimeMs = 100
+    };
+
+    [Fact]
+    public void ApiKeyIsNotStoredInPlainText()
+    {
+        using var fixture = new StoreFixture();
+        fixture.Store.Settings.GeminiApiKey = "secret-key-123";
+        fixture.Store.SaveSettings();
+        Assert.DoesNotContain("secret-key-123", File.ReadAllText(Path.Combine(fixture.Dir, "settings.json")));
+        Assert.Equal("secret-key-123", new AppStore(fixture.Dir).Settings.GeminiApiKey);
+    }
+
+    [Fact]
+    public void OldEditsFoldIntoLifetimeStats()
+    {
+        using var fixture = new StoreFixture();
+        for (var i = 0; i < Catalog.HistoryLimit + 3; i++) fixture.Store.AddHistoryEntry(Entry(i));
+        Assert.Equal(Catalog.HistoryLimit, fixture.Store.GetHistory().Count);
+        var stats = fixture.Store.GetLifetimeStats();
+        Assert.Equal(3, stats.Count);
+        Assert.Equal(30, stats.TotalTokens);
+        Assert.Equal(Catalog.HistoryLimit + 3, fixture.Store.GetMistakes().Analyzed);
+
+        fixture.Store.ClearHistory();
+        Assert.Empty(fixture.Store.GetHistory());
+        Assert.Equal(Catalog.HistoryLimit + 3, fixture.Store.GetLifetimeStats().Count);
+        // Reloading from disk gives the same state.
+        Assert.Equal(Catalog.HistoryLimit + 3, new AppStore(fixture.Dir).GetLifetimeStats().Count);
+    }
+}
+
+public class LimiterTests
+{
+    [Fact]
+    public async Task BudgetsAreOffByDefaultAndEnforcedWhenSet()
+    {
+        using var fixture = new StoreFixture();
+        var limiter = new ModelLimiter(fixture.Store);
+        var key = ModelLimiter.Key("gemini", "m");
+        Assert.False((await limiter.ReserveAsync(key, 100, default)).Enabled);
+
+        fixture.Store.Settings.ModelLimitsEnabled = true;
+        await Assert.ThrowsAsync<ModelLimitException>(() => limiter.ReserveAsync(key, 100, default));
+
+        fixture.Store.Settings.ModelLimits[key] = new ModelLimitProfile { Rpm = 2, Tpm = 1000, Rpd = 100, MaxInputTokens = 500, MaxOutputTokens = 200 };
+        var limits = await limiter.ReserveAsync(key, 100, default, new ModelCaps(400, 50));
+        Assert.Equal(50, limits.MaxOutputTokens);
+        await Assert.ThrowsAsync<ModelLimitException>(() => limiter.ReserveAsync(key, 600, default));
+        // The first reservation above was made while budgets were off, so two fit in this minute.
+        await Assert.ThrowsAsync<ModelLimitException>(() => limiter.ReserveAsync(key, 100, default));
+    }
+
+    [Fact]
+    public void LocalKeysIncludeTheServer() =>
+        Assert.Equal("lmstudio:http://localhost:1234:server-default", ModelLimiter.Key("lmstudio", "", "http://localhost:1234/"));
+}
+
+public class AiServiceTests
+{
+    private sealed class FakeHandler(Func<HttpRequestMessage, string, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        public List<string> Requests { get; } = [];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(ct);
+            Requests.Add($"{request.Method} {request.RequestUri}");
+            return respond(request, body);
+        }
+    }
+
+    private static HttpResponseMessage Json(string json, HttpStatusCode status = HttpStatusCode.OK) =>
+        new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
+    private static HttpResponseMessage Gemini(HttpRequestMessage request, string answerJson)
+    {
+        var url = request.RequestUri!.ToString();
+        if (url.EndsWith(":countTokens")) return Json("""{"totalTokens":12}""");
+        if (url.EndsWith(":generateContent")) return Json(answerJson);
+        return Json("""{"inputTokenLimit":1000,"outputTokenLimit":500}""");
+    }
+
+    [Fact]
+    public async Task GeminiAnswerSkipsThoughtsAndQuotes()
+    {
+        using var fixture = new StoreFixture();
+        fixture.Store.Settings.GeminiApiKey = "key";
+        string? sentPrompt = null;
+        var handler = new FakeHandler((request, body) =>
+        {
+            if (request.RequestUri!.ToString().EndsWith(":generateContent")) sentPrompt = body;
+            Assert.Equal("key", request.Headers.GetValues("x-goog-api-key").Single());
+            return Gemini(request, """
+                {"candidates":[{"content":{"parts":[{"text":"thinking","thought":true},{"text":"\"The cat.\""}]}}],
+                 "usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":3,"totalTokenCount":15}}
+                """);
+        });
+        var ai = new AiService(fixture.Store, new ModelLimiter(fixture.Store), new HttpClient(handler));
+        var result = await ai.CallConfiguredAsync("teh cat", "fixGrammar", default);
+        Assert.Equal("The cat.", result.Text);
+        Assert.Equal(15, result.Tokens.Total);
+        Assert.Contains("Fix the typos and grammar", sentPrompt);
+        Assert.DoesNotContain("key=", string.Join("\n", handler.Requests));
+    }
+
+    [Fact]
+    public async Task FallsBackToLmStudioWhenGeminiFails()
+    {
+        using var fixture = new StoreFixture();
+        var settings = fixture.Store.Settings;
+        settings.GeminiApiKey = "key";
+        settings.FallbackProvider = "lmstudio";
+        AiTarget? usedFallback = null;
+        var handler = new FakeHandler((request, _) =>
+        {
+            var url = request.RequestUri!.ToString();
+            if (url.Contains("localhost:1234"))
+                return Json("""{"choices":[{"message":{"content":"<think>hm</think>Local answer"}}],"usage":{"total_tokens":7}}""");
+            return Gemini(request, """{"error":{"message":"The model is overloaded."}}""") is var ok && url.EndsWith(":generateContent")
+                ? Json("""{"error":{"message":"The model is overloaded."}}""", HttpStatusCode.ServiceUnavailable) : ok;
+        });
+        var ai = new AiService(fixture.Store, new ModelLimiter(fixture.Store), new HttpClient(handler));
+        var result = await ai.CallConfiguredAsync("text", "addPolish", default, onFallback: target => usedFallback = target);
+        Assert.Equal("Local answer", result.Text);
+        Assert.Equal("lmstudio", usedFallback?.Provider);
+    }
+
+    [Fact]
+    public async Task SlowProviderBecomesRetryableTimeout()
+    {
+        using var fixture = new StoreFixture();
+        fixture.Store.Settings.AiProvider = "lmstudio";
+        fixture.Store.Settings.RequestTimeoutSeconds = 1;
+        var handler = new SlowHandler();
+        var ai = new AiService(fixture.Store, new ModelLimiter(fixture.Store), new HttpClient(handler));
+        var error = await Assert.ThrowsAsync<RequestTimeoutException>(() => ai.CallConfiguredAsync("text", "fixGrammar", default));
+        Assert.True(AiService.IsRetryable(error));
+
+        using var cancel = new CancellationTokenSource(100);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ai.CallConfiguredAsync("text", "fixGrammar", cancel.Token));
+    }
+
+    private sealed class SlowHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(30), ct);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
+    }
+
+    [Theory]
+    [InlineData("word ", "Word", "Word ")]
+    [InlineData("  two lines\n", "Two lines.", "  Two lines.\n")]
+    [InlineData("plain", " Plain ", "Plain")]
+    public void KeepsEdgeWhitespace(string original, string fixedText, string expected) =>
+        Assert.Equal(expected, AiService.MatchEdgeWhitespace(original, fixedText));
+}

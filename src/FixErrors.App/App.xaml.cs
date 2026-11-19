@@ -1,0 +1,162 @@
+using FixErrors.Core;
+using FixErrorsAI.Native;
+using FixErrorsAI.Services;
+using FixErrorsAI.Views;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.Win32;
+
+namespace FixErrorsAI;
+
+public partial class App : Application
+{
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string HiddenArgument = "--hidden";
+    private static Mutex? _singleInstance;
+
+    internal static AppStore Store { get; private set; } = null!;
+    internal static AiService Ai { get; private set; } = null!;
+    internal static ActionRunner Runner { get; private set; } = null!;
+    internal static HostWindow Host { get; private set; } = null!;
+    internal static MainWindow? Main { get; private set; }
+    internal static bool Quitting { get; private set; }
+
+    /// <summary>Shortcuts that could not be registered, by shortcut id.</summary>
+    internal static Dictionary<string, HotkeyStatus> HotkeyProblems { get; private set; } = new();
+    internal static event Action? HotkeysApplied;
+
+    internal static string Version
+    {
+        get
+        {
+            var version = typeof(App).Assembly.GetName().Version;
+            return version == null ? "1.0.0" : $"{version.Major}.{version.Minor}.{version.Build}";
+        }
+    }
+
+    public App()
+    {
+        InitializeComponent();
+        // A tray app must survive a bug in one action; log it and keep running.
+        UnhandledException += (_, e) =>
+        {
+            e.Handled = true;
+            Log(e.Exception);
+        };
+    }
+
+    internal static void Log(Exception error)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppStore.DefaultDirectory);
+            File.AppendAllText(Path.Combine(AppStore.DefaultDirectory, "error.log"), $"{DateTimeOffset.Now:o}\n{error}\n\n");
+        }
+        catch (Exception) { }
+    }
+
+    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        _singleInstance = new Mutex(true, "FixErrorsAI.SingleInstance", out var first);
+        if (!first)
+        {
+            // Already running in the tray: ask that instance to show its window.
+            var running = Win32.FindWindowW(HostWindow.ClassName, null);
+            if (running != IntPtr.Zero) Win32.PostMessageW(running, HostWindow.ShowMessage, IntPtr.Zero, IntPtr.Zero);
+            Environment.Exit(0);
+            return;
+        }
+
+        Win32.AllowDarkMenus();
+        Store = new AppStore();
+        Ai = new AiService(Store, new ModelLimiter(Store));
+        Host = new HostWindow(DispatcherQueue.GetForCurrentThread());
+        Runner = new ActionRunner(Store, Ai, Host);
+
+        Host.HotkeyPressed += id => _ = Runner.HandleHotkeyAsync(id);
+        Host.CancelPressed += Runner.CancelActive;
+        Host.TrayClicked += ToggleMainWindow;
+        Host.ShowRequested += ShowMainWindow;
+        Host.TrayMenuRequested += ShowTrayMenu;
+        Host.AddTrayIcon(Ui.IconPath, Catalog.AppName);
+        ApplyHotkeys();
+        ApplyAutoStart(Store.Settings.AutoStart);
+
+        Main = new MainWindow();
+        // Started with Windows: stay in the tray until asked for.
+        if (!Environment.GetCommandLineArgs().Contains(HiddenArgument, StringComparer.OrdinalIgnoreCase)) Main.Activate();    }
+
+    internal static void ShowMainWindow()
+    {
+        if (Main == null) return;
+        if (Main.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } presenter)
+            presenter.Restore();
+        Ui.BringToFront(Main);
+    }
+
+    internal static void ToggleMainWindow()
+    {
+        if (Main == null) return;
+        if (Main.AppWindow.IsVisible && Win32.GetForegroundWindow() == Ui.Handle(Main)) Main.AppWindow.Hide();
+        else ShowMainWindow();
+    }
+
+    private static void ShowTrayMenu()
+    {
+        var choice = Host.ShowMenu(
+        [
+            new MenuEntry("Open Fix Errors AI", "open"),
+            new MenuEntry("Review text…", "review"),
+            new MenuEntry("Settings", "settings"),
+            MenuEntry.Separator,
+            new MenuEntry("Quit", "quit")
+        ]);
+        switch (choice)
+        {
+            case "open": ShowMainWindow(); break;
+            case "review": Runner.OpenReview(new Captured("", IntPtr.Zero, false), Catalog.FixGrammar); break;
+            case "settings": ShowMainWindow(); Main?.Navigate("settings"); break;
+            case "quit": Quit(); break;
+        }
+    }
+
+    internal static void Quit()
+    {
+        Quitting = true;
+        Runner.Shutdown();
+        Host.Dispose();
+        Main?.Close();
+        Current.Exit();
+    }
+
+    /// <summary>Registers every shortcut from the settings again and remembers which ones failed.</summary>
+    internal static void ApplyHotkeys()
+    {
+        var settings = Store.Settings;
+        var hotkeys = Catalog.Hotkeys.Select(hotkey => (hotkey.Id, settings.GetHotkey(hotkey.Id))).ToList();
+        foreach (var action in Catalog.Actions)
+        {
+            var id = Catalog.ActionHotkeyPrefix + action.Id;
+            hotkeys.Add((id, settings.GetHotkey(id)));
+        }
+        HotkeyProblems = Host.ApplyHotkeys(hotkeys);
+        HotkeysApplied?.Invoke();
+    }
+
+    /// <summary>Adds or removes the app from the current user's startup programs.</summary>
+    internal static bool ApplyAutoStart(bool enabled)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+            if (enabled) key.SetValue(Catalog.AppName, $"\"{Environment.ProcessPath}\" {HiddenArgument}");
+            else key.DeleteValue(Catalog.AppName, false);
+            return true;
+        }
+        catch (Exception error)
+        {
+            Log(error);
+            return false;
+        }
+    }
+}
