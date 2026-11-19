@@ -3,31 +3,38 @@ using FixErrorsAI.Services;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 
 namespace FixErrorsAI.Views;
 
-internal enum ToastKind { Working, Success, Error, Info }
+internal enum ToastKind { Working, Success, Error, Info, Recording }
 
 internal sealed record ToastButton(string Label, Action Click, bool Accent = false);
 
 /// <summary>
-/// The status message shown in the corner of the screen while an action runs.
-/// It never takes the focus, so the app the user is typing in stays active and
-/// the result can be pasted straight back into it.
+/// The status message shown while an action runs and when it is done. It never
+/// takes the focus, so the app the user is typing in stays active and the result
+/// can be pasted straight back into it. Where it shows, its colours, text size
+/// and time on screen come from Settings → Result message.
 /// </summary>
 internal sealed partial class ToastWindow : Window
 {
     private const double Margin = 20;
     private readonly IntPtr _hwnd;
     private readonly DispatcherTimer _timer = new();
+    private readonly Brush _defaultBackground;
+    private readonly Brush _defaultText;
     private IntPtr _anchor;
+    private POINT _cursor;
     private RectInt32 _placed;
 
     public ToastWindow()
     {
         InitializeComponent();
         _hwnd = Ui.Handle(this);
+        _defaultBackground = Root.Background;
+        _defaultText = Message.Foreground;
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             presenter.SetBorderAndTitleBar(false, false);
@@ -45,7 +52,8 @@ internal sealed partial class ToastWindow : Window
         {
             Root.XamlRoot.Changed += (_, _) => Place();
             Place();
-        };    }
+        };
+    }
 
     public void Dismiss()
     {
@@ -53,12 +61,19 @@ internal sealed partial class ToastWindow : Window
         AppWindow.Hide();
     }
 
-    /// <param name="durationMs">How long to stay; 0 keeps the toast until it is replaced or dismissed.</param>
+    /// <param name="durationMs">
+    /// How long to stay; 0 keeps the toast until it is replaced or dismissed. Other
+    /// values are a minimum for errors (they take longer to read) and are replaced
+    /// by the "time on screen" setting for everything else.
+    /// </param>
     public void Show(ToastKind kind, string message, int durationMs, params ToastButton[] buttons)
     {
         _timer.Stop();
+        var settings = App.Store.Settings;
         _anchor = Win32.GetForegroundWindow();
+        Win32.GetCursorPos(out _cursor);
         Message.Text = message;
+        Message.FontSize = Math.Clamp(settings.ToastTextSize, FixErrors.Core.Settings.MinToastTextSize, FixErrors.Core.Settings.MaxToastTextSize);
         Spinner.IsActive = kind == ToastKind.Working;
         Spinner.Visibility = kind == ToastKind.Working ? Visibility.Visible : Visibility.Collapsed;
         Icon.Visibility = kind == ToastKind.Working ? Visibility.Collapsed : Visibility.Visible;
@@ -66,9 +81,26 @@ internal sealed partial class ToastWindow : Window
         {
             ToastKind.Success => ("", "SystemFillColorSuccessBrush"),
             ToastKind.Error => ("", "SystemFillColorCriticalBrush"),
+            ToastKind.Recording => ("", "SystemFillColorCriticalBrush"),
             _ => ("", "TextFillColorSecondaryBrush")
         };
-        Icon.Foreground = Ui.Brush(brush);
+
+        if (Look.Message(kind, settings) is { } look)
+        {
+            Root.Background = new SolidColorBrush(look.Background);
+            Message.Foreground = new SolidColorBrush(look.Text);
+            Icon.Foreground = Spinner.Foreground = new SolidColorBrush(look.Icon);
+            // The buttons follow the message's own background, not the app theme.
+            Root.RequestedTheme = Look.IsLight(look.Background) ? ElementTheme.Light : ElementTheme.Dark;
+        }
+        else
+        {
+            Root.Background = _defaultBackground;
+            Message.Foreground = _defaultText;
+            Icon.Foreground = Ui.Brush(brush);
+            Spinner.ClearValue(Control.ForegroundProperty);
+            Root.RequestedTheme = ElementTheme.Default;
+        }
 
         Buttons.Children.Clear();
         foreach (var button in buttons)
@@ -86,7 +118,8 @@ internal sealed partial class ToastWindow : Window
         Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
         if (durationMs > 0)
         {
-            _timer.Interval = TimeSpan.FromMilliseconds(durationMs);
+            var chosen = settings.ToastDurationMs;
+            _timer.Interval = TimeSpan.FromMilliseconds(kind == ToastKind.Error ? Math.Max(durationMs, chosen) : chosen);
             _timer.Start();
         }
     }
@@ -99,8 +132,8 @@ internal sealed partial class ToastWindow : Window
         _timer.Start();
     }
 
-    // Sized to its content and parked in the bottom-right corner of the monitor
-    // the user is working on.
+    // Sized to its content and put where the settings say, on the monitor the
+    // user is working on.
     private void Place()
     {
         var (work, monitorScale) = Win32.MonitorFor(_anchor);
@@ -108,7 +141,7 @@ internal sealed partial class ToastWindow : Window
         // monitor only once the window is on it; XamlRoot.Changed then re-places it.
         var scale = Root.XamlRoot?.RasterizationScale is > 0 and var own ? own : monitorScale;
         var available = Math.Max(240, (work.Right - work.Left) / scale - 2 * Margin);
-        Root.MaxWidth = Math.Min(460, available);
+        Root.MaxWidth = Math.Min(460 * Math.Max(1, Message.FontSize / 14), available);
         Root.Measure(new Windows.Foundation.Size(Root.MaxWidth, double.PositiveInfinity));
         var desired = Root.DesiredSize;
         if (desired.Width < 1 || desired.Height < 1) desired = new Windows.Foundation.Size(320, 48);
@@ -116,7 +149,23 @@ internal sealed partial class ToastWindow : Window
         var width = (int)Math.Ceiling(desired.Width * scale) + 1 + Math.Max(0, AppWindow.Size.Width - AppWindow.ClientSize.Width);
         var height = (int)Math.Ceiling(desired.Height * scale) + 1 + Math.Max(0, AppWindow.Size.Height - AppWindow.ClientSize.Height);
         var edge = (int)(Margin * scale);
-        var rect = new RectInt32(work.Right - width - edge, work.Bottom - height - edge, width, height);
+
+        var left = work.Left + edge;
+        var right = work.Right - width - edge;
+        var top = work.Top + edge;
+        var bottom = work.Bottom - height - edge;
+        var centerX = work.Left + (work.Right - work.Left - width) / 2;
+        var (x, y) = App.Store.Settings.ToastPosition switch
+        {
+            "bottomCenter" => (centerX, bottom),
+            "topRight" => (right, top),
+            "topCenter" => (centerX, top),
+            "center" => (centerX, work.Top + (work.Bottom - work.Top - height) / 2),
+            // Just below the pointer, like a tooltip.
+            "cursor" => (_cursor.X + edge / 2, _cursor.Y + edge),
+            _ => (right, bottom)
+        };
+        var rect = new RectInt32(Math.Clamp(x, left, Math.Max(left, right)), Math.Clamp(y, top, Math.Max(top, bottom)), width, height);
         if (rect == _placed) return;
         _placed = rect;
         AppWindow.MoveAndResize(rect);

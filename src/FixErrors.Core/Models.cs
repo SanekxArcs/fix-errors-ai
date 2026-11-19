@@ -90,6 +90,14 @@ public sealed class ModelUsageRecord
     public long CooldownUntil { get; set; }
 }
 
+/// <summary>One entry of the action list: its name in the menus and the instruction sent to the AI.</summary>
+public sealed class ActionDef
+{
+    public string Id { get; set; } = "";
+    public string Label { get; set; } = "";
+    public string Prompt { get; set; } = "";
+}
+
 public sealed class Settings
 {
     public string AiProvider { get; set; } = "gemini";
@@ -110,7 +118,30 @@ public sealed class Settings
     public bool AutoSelectAll { get; set; }
     public int RequestTimeoutSeconds { get; set; } = Catalog.DefaultRequestTimeoutSeconds;
 
+    /// <summary>Version 1.0 kept only the edited prompts of a fixed list. Read once to build <see cref="Actions"/>.</summary>
     public Dictionary<string, string> CustomPrompts { get; set; } = new();
+
+    /// <summary>The user's own action list in menu order. Null until it is first changed.</summary>
+    public List<ActionDef>? Actions { get; set; }
+
+    // Look of the app: a colour set ("system", "brand", "mono", "violet") and "system", "light" or "dark".
+    public string Theme { get; set; } = "system";
+    public string ThemeMode { get; set; } = "system";
+
+    // Look of the message shown while an action runs and when it is done.
+    public string ToastPosition { get; set; } = "bottomRight";
+    public string ToastStyle { get; set; } = "system";
+    public string ToastBackground { get; set; } = "";
+    public string ToastTextColor { get; set; } = "";
+    public int ToastTextSize { get; set; } = 14;
+    public int ToastSeconds { get; set; } = 5;
+
+    // Dictation with the voice shortcut.
+    public bool VoiceEnabled { get; set; }
+    public bool VoiceFixGrammar { get; set; } = true;
+
+    public const int MinToastTextSize = 11, MaxToastTextSize = 24, MinToastSeconds = 1, MaxToastSeconds = 15;
+
     public Dictionary<string, ModelLimitProfile> ModelLimits { get; set; } = new();
     public bool? ModelLimitsEnabled { get; set; }
 
@@ -126,13 +157,36 @@ public sealed class Settings
         return "";
     }
 
+    /// <summary>The action list as the menus show it: the user's own, or the defaults.</summary>
+    public IReadOnlyList<ActionDef> ActionList()
+    {
+        if (Actions == null) return Catalog.DefaultActions(CustomPrompts);
+        var seen = new HashSet<string>();
+        return Actions.Where(action => !string.IsNullOrEmpty(action.Id) && seen.Add(action.Id)).ToList();
+    }
+
+    /// <summary>A deleted default action still works where something refers to it, like a shortcut.</summary>
+    public ActionDef? FindAction(string? id) =>
+        ActionList().FirstOrDefault(action => action.Id == id) ?? Catalog.DefaultAction(id);
+
+    public string ActionLabel(string? id)
+    {
+        if (id == null) return ActionLabel(Catalog.FixGrammar);
+        if (id == Catalog.Voice) return "Voice input";
+        var action = FindAction(id);
+        if (action == null) return "Deleted action";
+        return string.IsNullOrWhiteSpace(action.Label) ? "Untitled action" : action.Label;
+    }
+
     public string PromptFor(string action)
     {
-        if (CustomPrompts.TryGetValue(action, out var custom) && !string.IsNullOrWhiteSpace(custom)) return custom;
-        if (Catalog.DefaultPrompts.TryGetValue(action, out var prompt) && prompt != null) return prompt;
+        if (FindAction(action)?.Prompt is { } prompt && !string.IsNullOrWhiteSpace(prompt)) return prompt;
+        if (Catalog.DefaultPrompts.TryGetValue(action, out var original) && !string.IsNullOrWhiteSpace(original)) return original;
         return Catalog.DefaultPrompts[Catalog.FixGrammar]!;
     }
 
-    public TimeSpan RequestTimeout =>
+    [JsonIgnore] public int ToastDurationMs => Math.Clamp(ToastSeconds, MinToastSeconds, MaxToastSeconds) * 1000;
+
+    [JsonIgnore] public TimeSpan RequestTimeout =>
         TimeSpan.FromSeconds(RequestTimeoutSeconds >= 1 ? Math.Min(RequestTimeoutSeconds, 300) : Catalog.DefaultRequestTimeoutSeconds);
 }

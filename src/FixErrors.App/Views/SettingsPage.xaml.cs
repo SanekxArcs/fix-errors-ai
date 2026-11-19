@@ -28,6 +28,7 @@ internal sealed partial class SettingsPage : UserControl, IRefreshable
         FallbackProviderBox.Items.Add(Ui.Item("None", "none"));
         FallbackProviderBox.Items.Add(Ui.Item("Google Gemini", "gemini"));
         FallbackProviderBox.Items.Add(Ui.Item("LM Studio (Local)", "lmstudio"));
+        BuildLook();
         BuildHotkeys();
         DataFolder.Text = $"Version {App.Version}. Settings, history and mistakes are stored in {App.Store.Directory}";
         Load();
@@ -39,6 +40,9 @@ internal sealed partial class SettingsPage : UserControl, IRefreshable
 
     public void Refresh()
     {
+        // The action list is the user's own and may have changed on the Prompts page.
+        BuildActionHotkeys();
+        UpdateLook();
         RenderLimits();
         UpdateHotkeyWarnings();
     }
@@ -71,6 +75,7 @@ internal sealed partial class SettingsPage : UserControl, IRefreshable
         AutoStartSwitch.IsOn = S.AutoStart;
         TimeoutBox.Value = S.RequestTimeoutSeconds;
         UpdateAutoSelectLabel();
+        LoadLook();
         _loading = false;
         ApplyProviderUi();
         PopulateLimitModels();
@@ -214,8 +219,16 @@ internal sealed partial class SettingsPage : UserControl, IRefreshable
     private void BuildHotkeys()
     {
         foreach (var hotkey in Catalog.Hotkeys) HotkeyList.Children.Add(HotkeyRow(hotkey.Id, hotkey.Label));
-        foreach (var action in Catalog.Actions)
-            ActionHotkeyList.Children.Add(HotkeyRow(Catalog.ActionHotkeyPrefix + action.Id, action.Label));
+        BuildActionHotkeys();
+    }
+
+    private void BuildActionHotkeys()
+    {
+        foreach (var key in _hotkeyWarnings.Keys.Where(key => key.StartsWith(Catalog.ActionHotkeyPrefix, StringComparison.Ordinal)).ToList())
+            _hotkeyWarnings.Remove(key);
+        ActionHotkeyList.Children.Clear();
+        foreach (var action in S.ActionList())
+            ActionHotkeyList.Children.Add(HotkeyRow(Catalog.ActionHotkeyPrefix + action.Id, S.ActionLabel(action.Id)));
     }
 
     private FrameworkElement HotkeyRow(string id, string label)
@@ -241,6 +254,7 @@ internal sealed partial class SettingsPage : UserControl, IRefreshable
             App.Store.SaveSettings();
             App.Main?.FlashSaved();
             if (id == Catalog.HotkeyFixGrammar) UpdateAutoSelectLabel();
+            if (id == Catalog.HotkeyVoice) UpdateLook();
         });
         Grid.SetColumn(box, 1);
         grid.Children.Add(box);

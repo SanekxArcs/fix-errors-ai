@@ -31,6 +31,9 @@ internal sealed partial class ReviewWindow : Window
         Ui.MakeToolWindow(this, "Review text");
         Ui.SizeAndCenter(this, 480, 640, captured.Target);
         Ui.FillActions(ActionBox, includeReplyAssist: false);
+        // A deleted action is not in the list, but a result made with it can still be reviewed here.
+        if (!ActionBox.Items.OfType<ComboBoxItem>().Any(item => (string)item.Tag == action))
+            ActionBox.Items.Add(Ui.Item(App.Store.Settings.ActionLabel(action), action));
         Ui.Select(ActionBox, action);
         SourceBox.Text = captured.Text;
         Description.Text = _canReplace

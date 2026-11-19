@@ -31,6 +31,9 @@ public static class Catalog
     public const string ReplyAssist = "replyAssist";
     public const string FixGrammar = "fixGrammar";
 
+    /// <summary>Dictation with the voice shortcut. Not in the action list.</summary>
+    public const string Voice = "voice";
+
     private const string ReplyAssistPrompt =
         "You are a writing refinement assistant.\n" +
         "Your only task is to take user-written text and refine it so it becomes clear, professional, and well-structured while:\n" +
@@ -44,11 +47,16 @@ public static class Catalog
         "2. Refer the message tone and context from given messages and include it in answer.\n" +
         "3. Output only the refined text. Do not include explanations or notes.";
 
-    /// <summary>Action ids in display order. A null prompt means the action has no editable instruction.</summary>
+    /// <summary>
+    /// The actions a new install starts with, in menu order. The user's own list
+    /// (renamed, edited, reordered, deleted, added to) lives in the settings; this
+    /// is what "Restore defaults" goes back to. A null prompt means the action has
+    /// no editable instruction.
+    /// </summary>
     public static readonly IReadOnlyList<(string Id, string Label, string? Prompt)> Actions =
     [
-        ("addPolish", "Add polish", "Polish and refine the following text to make it more professional and eloquent while preserving the original meaning and language. Only return the polished text without quotes or explanations."),
         ("fixGrammar", "Fix spelling & grammar", "Fix the typos and grammar in the following text. Keep the language the same. If the text looks like a message, use a casual but correct style. Only return the fixed text without quotes or explanations."),
+        ("addPolish", "Add polish", "Polish and refine the following text to make it more professional and eloquent while preserving the original meaning and language. Only return the polished text without quotes or explanations."),
         ("toneFormal", "Change tone → Formal", "Rewrite the following text in a formal tone. Fix any grammar issues. Keep the same language. Only return the rewritten text without quotes or explanations."),
         ("toneCasual", "Change tone → Casual", "Rewrite the following text in a casual, friendly tone. Fix any grammar issues. Keep the same language. Only return the rewritten text without quotes or explanations."),
         ("toneEmpathetic", "Change tone → Empathetic", "Rewrite the following text in an empathetic, warm, and understanding tone. Fix any grammar issues. Keep the same language. Only return the rewritten text without quotes or explanations."),
@@ -62,8 +70,8 @@ public static class Catalog
         ("formatMarkdown", "Format → Markdown", "Format the following text using proper Markdown syntax (headings, lists, bold, italic, code blocks, etc. where relevant). Fix any grammar issues. Only return the formatted Markdown text without explanations."),
         ("formatSlack", "Format → Slack message", "Format the following text as a well-structured Slack message using Slack formatting (*bold*, _italic_, `code`, and bullet points). Fix any grammar issues. Keep it concise and clear. Only return the formatted message without explanations."),
         ("translit", "Fix keyboard layout (UA↔EN)", null),
+        ("aiPrompt", "Use the text as an AI prompt", null),
         ("replyAssist", "Reply Assist", ReplyAssistPrompt),
-        ("aiPrompt", "AI Prompt (custom)", null),
     ];
 
     public static readonly IReadOnlyDictionary<string, string?> DefaultPrompts =
@@ -73,6 +81,33 @@ public static class Catalog
         Actions.ToDictionary(a => a.Id, a => a.Label);
 
     public static bool IsAction(string? id) => id != null && DefaultPrompts.ContainsKey(id);
+
+    public static bool IsBuiltIn(string? id) => IsAction(id);
+
+    /// <summary>False for the two actions that never send an editable instruction.</summary>
+    public static bool HasPrompt(string id) => !NoPromptActions.ContainsKey(id);
+
+    public static ActionDef? DefaultAction(string? id)
+    {
+        foreach (var action in Actions)
+            if (action.Id == id) return new ActionDef { Id = action.Id, Label = action.Label, Prompt = action.Prompt ?? "" };
+        return null;
+    }
+
+    /// <summary>The default list, with prompts edited in version 1.0 (a map of id to prompt) applied.</summary>
+    public static List<ActionDef> DefaultActions(IReadOnlyDictionary<string, string>? legacyPrompts = null) =>
+        Actions.Select(action => new ActionDef
+        {
+            Id = action.Id,
+            Label = action.Label,
+            Prompt = legacyPrompts != null && HasPrompt(action.Id) && legacyPrompts.TryGetValue(action.Id, out var edited) && !string.IsNullOrWhiteSpace(edited)
+                ? edited
+                : action.Prompt ?? ""
+        }).ToList();
+
+    public static string TranslatePrompt(string language) =>
+        $"Translate the following text to {language}. Ensure correct grammar and natural-sounding {language}. " +
+        "Only return the translated text without quotes or explanations.";
 
     public static string LabelFor(string? action) =>
         action != null && ActionLabels.TryGetValue(action, out var label) ? label : ActionLabels[FixGrammar];
@@ -110,6 +145,7 @@ public static class Catalog
     public const string HotkeyActionMenu = "actionMenu";
     public const string HotkeyTranslit = "translit";
     public const string HotkeyToggleWindow = "toggleWindow";
+    public const string HotkeyVoice = "voice";
     public const string ActionHotkeyPrefix = "action:";
 
     /// <summary>The cancel shortcut is fixed and only registered while a request is running.</summary>
@@ -124,6 +160,7 @@ public static class Catalog
         (HotkeyReview, "Review before applying (selection optional)", "Alt+Shift+R"),
         (HotkeyActionMenu, "AI Text Tools menu at the cursor", "Alt+Shift+M"),
         (HotkeyTranslit, "Fix keyboard layout (UA↔EN)", "Alt+Shift+L"),
+        (HotkeyVoice, "Voice input: start, and again to finish (beta)", "Alt+Shift+V"),
         (HotkeyToggleWindow, "Show or hide the app window", ""),
     ];
 }

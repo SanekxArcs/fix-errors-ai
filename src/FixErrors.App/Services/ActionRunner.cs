@@ -2,6 +2,7 @@ using System.Diagnostics;
 using FixErrors.Core;
 using FixErrorsAI.Native;
 using FixErrorsAI.Views;
+using Microsoft.UI.Xaml;
 
 namespace FixErrorsAI.Services;
 
@@ -21,6 +22,7 @@ internal sealed class ActionRunner(AppStore store, AiService ai, HostWindow host
     {
         public CancellationTokenSource Cancel { get; } = new();
         public bool Superseded { get; set; }
+        public bool Voice { get; init; }
     }
 
     private sealed record PendingRetry(Captured Captured, string Action, string Context);
@@ -30,10 +32,17 @@ internal sealed class ActionRunner(AppStore store, AiService ai, HostWindow host
     private ToastWindow? _toast;
     private ReviewWindow? _review;
     private ReplyAssistWindow? _replyAssist;
+    private readonly VoiceRecorder _recorder = new();
+    private readonly DispatcherTimer _recordingLimit = new() { Interval = TimeSpan.FromSeconds(VoiceRecorder.MaxSeconds) };
+    private IntPtr _voiceTarget;
 
     private ToastWindow Toast => _toast ??= new ToastWindow();
 
-    public void CancelActive() => _job?.Cancel.Cancel();
+    public void CancelActive()
+    {
+        if (_recorder.IsRecording) { _ = DiscardRecordingAsync(); return; }
+        _job?.Cancel.Cancel();
+    }
 
     // ── Shortcuts ───────────────────────────────────────────────────────────
 
@@ -62,6 +71,9 @@ internal sealed class ActionRunner(AppStore store, AiService ai, HostWindow host
                     break;
                 case Catalog.HotkeyReview:
                     OpenReview(await SelectionService.CaptureAsync(false), Catalog.FixGrammar);
+                    break;
+                case Catalog.HotkeyVoice:
+                    await ToggleVoiceAsync();
                     break;
                 case Catalog.HotkeyActionMenu:
                     await ShowActionMenuAsync();
@@ -104,40 +116,47 @@ internal sealed class ActionRunner(AppStore store, AiService ai, HostWindow host
     {
         var captured = await SelectionService.CaptureAsync(false);
         if (!captured.HasText) { WarnNothingToFix(false); return; }
-        var choice = host.ShowMenu(
-        [
-            new MenuEntry("Review before applying…", "review"),
-            new MenuEntry("Add polish", "addPolish"),
-            new MenuEntry("Fix spelling and grammar", "fixGrammar"),
-            MenuEntry.Separator,
-            new MenuEntry("Change tone", Children:
-            [
-                new MenuEntry("Formal", "toneFormal"), new MenuEntry("Casual", "toneCasual"),
-                new MenuEntry("Empathetic", "toneEmpathetic"), new MenuEntry("Add emojis", "toneEmojis")
-            ]),
-            new MenuEntry("Rewrite in official email style", "emailStyle"),
-            MenuEntry.Separator,
-            new MenuEntry("Make shorter", "makeShorter"),
-            new MenuEntry("Make longer", "makeLonger"),
-            MenuEntry.Separator,
-            new MenuEntry("Translate (with fix && grammar)", Children:
-            [
-                new MenuEntry("To Polish", "translatePolish"), new MenuEntry("To Ukrainian", "translateUkrainian"),
-                new MenuEntry("To English (US)", "translateEnglish")
-            ]),
-            MenuEntry.Separator,
-            new MenuEntry("Format in Markdown", "formatMarkdown"),
-            new MenuEntry("Format Slack message", "formatSlack"),
-            MenuEntry.Separator,
-            new MenuEntry("Fix keyboard layout (UA↔EN)", "translit"),
-            MenuEntry.Separator,
-            new MenuEntry("Reply Assist…", "replyAssist"),
-            new MenuEntry("Use selection as an AI prompt", "aiPrompt")
-        ]);
+        var choice = host.ShowMenu(BuildActionMenu());
         if (choice == null) { await SelectionService.FocusAsync(captured.Target); return; }
         if (choice == "review") { OpenReview(captured, Catalog.FixGrammar); return; }
         if (choice != Catalog.ReplyAssist) await SelectionService.FocusAsync(captured.Target);
         await DispatchAsync(captured, choice);
+    }
+
+    // The user's own action list. Names like "Translate → Polish" that share the
+    // part before the arrow are folded into one submenu.
+    private List<MenuEntry> BuildActionMenu()
+    {
+        static string Escape(string text) => text.Replace("&", "&&");
+        var settings = store.Settings;
+        var actions = settings.ActionList();
+        (string Group, string Name)? Split(ActionDef action)
+        {
+            var label = settings.ActionLabel(action.Id);
+            var at = label.IndexOf(" → ", StringComparison.Ordinal);
+            return at > 0 && at + 3 < label.Length ? (label[..at], label[(at + 3)..]) : null;
+        }
+        var groupSizes = actions.Select(Split).Where(part => part != null).GroupBy(part => part!.Value.Group)
+            .ToDictionary(group => group.Key, group => group.Count());
+
+        var menu = new List<MenuEntry> { new("Review before applying…", "review"), MenuEntry.Separator };
+        var done = new HashSet<string>();
+        foreach (var action in actions)
+        {
+            var part = Split(action);
+            if (part is { } grouped && groupSizes[grouped.Group] > 1)
+            {
+                if (!done.Add(grouped.Group)) continue;
+                menu.Add(new MenuEntry(Escape(grouped.Group), Children: actions
+                    .Select(other => (Action: other, Part: Split(other)))
+                    .Where(item => item.Part?.Group == grouped.Group)
+                    .Select(item => new MenuEntry(Escape(item.Part!.Value.Name), item.Action.Id)).ToList()));
+                continue;
+            }
+            var label = settings.ActionLabel(action.Id);
+            menu.Add(new MenuEntry(Escape(action.Id == Catalog.ReplyAssist ? label + "…" : label), action.Id));
+        }
+        return menu;
     }
 
     // ── Windows ─────────────────────────────────────────────────────────────
@@ -164,12 +183,124 @@ internal sealed class ActionRunner(AppStore store, AiService ai, HostWindow host
         Ui.BringToFront(_replyAssist);
     }
 
+    // ── Voice input ─────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// The voice shortcut: the first press starts listening, the next one writes
+    /// down what was said and types it at the cursor. A press while it is being
+    /// written down cancels.
+    /// </summary>
+    public async Task ToggleVoiceAsync()
+    {
+        if (_recorder.IsRecording) { await FinishRecordingAsync(); return; }
+        if (_job is { Voice: true }) { CancelActive(); return; }
+        if (string.IsNullOrWhiteSpace(store.Settings.GeminiApiKey))
+        {
+            Toast.Show(ToastKind.Error, "Voice input uses Gemini. Add your Gemini API key in Settings.", 7000);
+            return;
+        }
+        _voiceTarget = Win32.GetForegroundWindow();
+        try
+        {
+            await _recorder.StartAsync();
+        }
+        catch (Exception error)
+        {
+            Toast.Show(ToastKind.Error, error.Message, 9000);
+            return;
+        }
+        host.SetCancelHotkey(true);
+        // Reaching the length limit ends the recording as if the shortcut was pressed again.
+        _recordingLimit.Tick -= RecordingLimitReached;
+        _recordingLimit.Tick += RecordingLimitReached;
+        _recordingLimit.Start();
+        var shortcut = store.Settings.GetHotkey(Catalog.HotkeyVoice);
+        Toast.Show(ToastKind.Recording, $"Listening… press {(shortcut.Length > 0 ? shortcut : "Done")} when you are done.", 0,
+            new ToastButton("Cancel", CancelActive),
+            new ToastButton("Done", () => _ = FinishRecordingAsync(), Accent: true));
+    }
+
+    private void RecordingLimitReached(object? sender, object e) => _ = FinishRecordingAsync();
+
+    private async Task DiscardRecordingAsync()
+    {
+        _recordingLimit.Stop();
+        await _recorder.DiscardAsync();
+        host.SetCancelHotkey(false);
+        Toast.Show(ToastKind.Info, "Recording discarded.", 2500);
+    }
+
+    private async Task FinishRecordingAsync()
+    {
+        if (!_recorder.IsRecording) return;
+        _recordingLimit.Stop();
+        byte[]? wav;
+        try
+        {
+            wav = await _recorder.StopAsync();
+        }
+        catch (Exception error)
+        {
+            host.SetCancelHotkey(false);
+            Toast.Show(ToastKind.Error, $"The recording failed: {error.Message}", 7000);
+            return;
+        }
+        if (wav == null)
+        {
+            host.SetCancelHotkey(false);
+            Toast.Show(ToastKind.Info, "That was too short to hear anything.", 3000);
+            return;
+        }
+
+        if (_job != null) { _job.Superseded = true; _job.Cancel.Cancel(); }
+        var job = new Job { Voice = true };
+        _job = job;
+        host.SetCancelHotkey(true);
+        try
+        {
+            Toast.Show(ToastKind.Working, $"Writing it down…  ({Catalog.CancelHotkey} cancels)", 0, new ToastButton("Cancel", CancelActive));
+            var watch = Stopwatch.StartNew();
+            var result = await ai.TranscribeAsync(wav, store.Settings.VoiceFixGrammar, job.Cancel.Token);
+            job.Cancel.Token.ThrowIfCancellationRequested();
+            var spoken = result.Text.Trim();
+            if (spoken.Length == 0)
+            {
+                Toast.Show(ToastKind.Info, "No speech was heard. Nothing was typed.", 4000);
+                return;
+            }
+            var applyError = await SelectionService.PasteAsync(_voiceTarget, spoken);
+            // Dictation has no "before" text.
+            Record("", spoken, Catalog.Voice, new TextRun(spoken, result.Tokens, watch.ElapsedMilliseconds), applyError == null, applyError);
+            ShowOutcome(applyError, spoken, "Typed what you said.");
+        }
+        catch (OperationCanceledException)
+        {
+            if (!job.Superseded) Toast.Show(ToastKind.Info, "Cancelled. Nothing was typed.", 3000);
+        }
+        catch (Exception error)
+        {
+            if (!job.Superseded) Toast.Show(ToastKind.Error, "Error: " + error.Message, 8000);
+        }
+        finally
+        {
+            if (ReferenceEquals(_job, job))
+            {
+                _job = null;
+                host.SetCancelHotkey(false);
+            }
+            job.Cancel.Dispose();
+        }
+    }
+
+    /// <summary>Shows the sample message from Settings, so its look can be judged in place.</summary>
+    public void ShowSampleMessage() => Toast.Show(ToastKind.Success, "Done! 2 fixes: teh → the, recieve → receive", 3000);
+
     // ── Running an action on text only ──────────────────────────────────────
 
     /// <summary>Runs an action and returns the text. Used by Compose and Review, which decide themselves what to do with it.</summary>
     public async Task<TextRun> RunTextAsync(string text, string action, string context, RetryOverride? retry, CancellationToken ct)
     {
-        if (!Catalog.IsAction(action)) throw new InvalidOperationException("Choose a valid writing action.");
+        if (store.Settings.FindAction(action) == null) throw new InvalidOperationException("This action no longer exists. Pick another one.");
         if (string.IsNullOrWhiteSpace(text)) throw new InvalidOperationException("Enter some text to refine first.");
         if (action == Catalog.Translit)
         {
@@ -320,7 +451,9 @@ internal sealed class ActionRunner(AppStore store, AiService ai, HostWindow host
 
     public void Shutdown()
     {
-        CancelActive();
+        _recordingLimit.Stop();
+        _ = _recorder.DiscardAsync();
+        _job?.Cancel.Cancel();
         _review?.Close();
         _replyAssist?.Close();
         _toast?.Close();

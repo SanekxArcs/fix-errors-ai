@@ -22,7 +22,7 @@
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Product>Fix Errors AI</Product>
     <Description>Fix, rewrite, translate or reply to selected text in any Windows app.</Description>
   </PropertyGroup>

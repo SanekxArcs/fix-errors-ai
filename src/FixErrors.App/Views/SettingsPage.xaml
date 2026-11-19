@@ -77,6 +77,87 @@
                 </Border>
             </StackPanel>
 
+            <!-- Appearance -->
+            <StackPanel Spacing="8">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Appearance" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Style="{StaticResource Muted}" Text="Colours of the app and of the review windows." />
+                </StackPanel>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel Spacing="12">
+                        <ComboBox x:Name="ThemeBox" Header="Theme" HorizontalAlignment="Stretch" SelectionChanged="Theme_Changed" />
+                        <ComboBox x:Name="ThemeModeBox" Header="Light or dark" HorizontalAlignment="Stretch" SelectionChanged="Theme_Changed" />
+                        <InfoBar x:Name="RestartBar" IsOpen="False" IsClosable="False" Severity="Informational"
+                                 Title="Restart to see the new look" Message="The theme is applied when the app starts.">
+                            <InfoBar.ActionButton>
+                                <Button Content="Restart now" Click="Restart_Click" />
+                            </InfoBar.ActionButton>
+                        </InfoBar>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Result message -->
+            <StackPanel Spacing="8">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Result message" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap"
+                               Text="The note that appears when an action is working, is done, or fails." />
+                </StackPanel>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel Spacing="12">
+                        <Border x:Name="MessagePreview" HorizontalAlignment="Center" CornerRadius="8" Padding="14,10" BorderThickness="1"
+                                BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <FontIcon x:Name="MessagePreviewIcon" Glyph="&#xE73E;" FontSize="16" VerticalAlignment="Center" />
+                                <TextBlock x:Name="MessagePreviewText" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           Text="Done! 2 fixes: teh → the, recieve → receive" />
+                            </StackPanel>
+                        </Border>
+                        <ComboBox x:Name="ToastPositionBox" Header="Where" HorizontalAlignment="Stretch" SelectionChanged="Message_Changed" />
+                        <ComboBox x:Name="ToastStyleBox" Header="Style" HorizontalAlignment="Stretch" SelectionChanged="Message_Changed" />
+                        <StackPanel x:Name="ToastCustomColors" Spacing="12" Visibility="Collapsed">
+                            <StackPanel Spacing="6">
+                                <TextBox x:Name="ToastBackgroundBox" Header="Background colour" PlaceholderText="#181F2A" MaxLength="7"
+                                         IsSpellCheckEnabled="False" TextChanged="MessageColor_Changed" />
+                                <StackPanel x:Name="BackgroundSwatches" Orientation="Horizontal" Spacing="8" />
+                            </StackPanel>
+                            <StackPanel Spacing="6">
+                                <TextBox x:Name="ToastTextColorBox" Header="Text colour" PlaceholderText="Automatic" MaxLength="7"
+                                         IsSpellCheckEnabled="False" TextChanged="MessageColor_Changed" />
+                                <StackPanel x:Name="TextSwatches" Orientation="Horizontal" Spacing="8" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap"
+                                       Text="Colours are written as #RRGGBB. Leave the text colour empty to have black or white picked for you." />
+                        </StackPanel>
+                        <Slider x:Name="ToastTextSizeSlider" Minimum="11" Maximum="24" StepFrequency="1" ValueChanged="MessageSlider_Changed" />
+                        <Slider x:Name="ToastSecondsSlider" Minimum="1" Maximum="15" StepFrequency="1" ValueChanged="MessageSlider_Changed" />
+                        <TextBlock Style="{StaticResource Muted}" Margin="0,-8,0,0" Text="Error messages stay longer when they take longer to read." />
+                        <Button Content="Show it on the screen" Click="ShowMessage_Click" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Voice input -->
+            <StackPanel Spacing="8">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Voice input (beta)" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Style="{StaticResource Muted}" Text="Speak instead of typing." />
+                </StackPanel>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel Spacing="12">
+                        <ToggleSwitch x:Name="VoiceSwitch" Header="Turn on the voice shortcut" Toggled="Voice_Toggled" />
+                        <ToggleSwitch x:Name="VoiceFixSwitch" Header="Fix grammar and punctuation" Toggled="Voice_Toggled" />
+                        <TextBlock Style="{StaticResource Muted}" Margin="0,-8,0,0" TextWrapping="Wrap"
+                                   Text="Also leaves out filler words and false starts. Off: written down word for word." />
+                        <TextBlock x:Name="VoiceNote" Style="{StaticResource Muted}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="VoiceKeyWarning" Visibility="Collapsed" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                   Text="Voice input needs a Gemini API key, also when LM Studio is your provider." />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
             <!-- Advanced -->
             <StackPanel Spacing="8">
                 <StackPanel Spacing="2">

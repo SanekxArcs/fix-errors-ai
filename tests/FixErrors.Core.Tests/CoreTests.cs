@@ -135,6 +135,58 @@ public class StoreTests
     }
 }
 
+public class ActionListTests
+{
+    [Fact]
+    public void DefaultsStartWithTheMainFixAndKeepOldCustomPrompts()
+    {
+        var settings = new Settings();
+        settings.CustomPrompts["addPolish"] = "My polish prompt";
+        var list = settings.ActionList();
+        Assert.Equal(Catalog.Actions.Count, list.Count);
+        Assert.Equal(Catalog.FixGrammar, list[0].Id);
+        Assert.Equal("My polish prompt", settings.PromptFor("addPolish"));
+        Assert.Equal(Catalog.DefaultPrompts[Catalog.FixGrammar], settings.PromptFor(Catalog.FixGrammar));
+    }
+
+    [Fact]
+    public void OwnListReplacesTheDefaults()
+    {
+        var settings = new Settings
+        {
+            Actions =
+            [
+                new ActionDef { Id = "custom_1", Label = "Explain", Prompt = "Explain this." },
+                new ActionDef { Id = "custom_1", Label = "Duplicate", Prompt = "x" },
+                new ActionDef { Id = Catalog.FixGrammar, Label = "  ", Prompt = "" }
+            ]
+        };
+        Assert.Equal(["custom_1", Catalog.FixGrammar], settings.ActionList().Select(action => action.Id));
+        Assert.Equal("Explain", settings.ActionLabel("custom_1"));
+        Assert.Equal("Explain this.", settings.PromptFor("custom_1"));
+        Assert.Equal("Untitled action", settings.ActionLabel(Catalog.FixGrammar));
+        // An emptied prompt falls back to the original one.
+        Assert.Equal(Catalog.DefaultPrompts[Catalog.FixGrammar], settings.PromptFor(Catalog.FixGrammar));
+        // A deleted default action still resolves, so an old shortcut or history row keeps working.
+        Assert.NotNull(settings.FindAction("addPolish"));
+        Assert.Null(settings.FindAction("custom_gone"));
+        Assert.Equal("Deleted action", settings.ActionLabel("custom_gone"));
+        Assert.Equal("Voice input", settings.ActionLabel(Catalog.Voice));
+    }
+
+    [Fact]
+    public void OwnListSurvivesSaving()
+    {
+        using var fixture = new StoreFixture();
+        fixture.Store.Settings.Actions = [new ActionDef { Id = "custom_2", Label = "Translate → German", Prompt = Catalog.TranslatePrompt("German") }];
+        fixture.Store.Settings.Theme = "violet";
+        fixture.Store.SaveSettings();
+        var loaded = new AppStore(fixture.Dir).Settings;
+        Assert.Equal("violet", loaded.Theme);
+        Assert.Contains("German", Assert.Single(loaded.ActionList()).Prompt);
+    }
+}
+
 public class LimiterTests
 {
     [Fact]
@@ -243,6 +295,50 @@ public class AiServiceTests
 
         using var cancel = new CancellationTokenSource(100);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ai.CallConfiguredAsync("text", "fixGrammar", cancel.Token));
+    }
+
+    [Fact]
+    public async Task VoiceRecordingGoesToGeminiAsWav()
+    {
+        using var fixture = new StoreFixture();
+        // Voice input uses Gemini also when the provider for text is LM Studio.
+        fixture.Store.Settings.AiProvider = "lmstudio";
+        fixture.Store.Settings.GeminiApiKey = "key";
+        string? sent = null;
+        var answer = "Hello there.";
+        var handler = new FakeHandler((request, body) =>
+        {
+            if (request.RequestUri!.ToString().EndsWith(":generateContent")) sent = body;
+            return Gemini(request, """{"candidates":[{"content":{"parts":[{"text":"ANSWER"}]}}]}""".Replace("ANSWER", answer));
+        });
+        var ai = new AiService(fixture.Store, new ModelLimiter(fixture.Store), new HttpClient(handler));
+
+        var result = await ai.TranscribeAsync([1, 2, 3], cleanUp: true, default);
+        Assert.Equal("Hello there.", result.Text);
+        Assert.Contains("\"mime_type\":\"audio/wav\"", sent);
+        Assert.Contains(Convert.ToBase64String([1, 2, 3]), sent);
+        Assert.Contains("Fix the grammar", sent);
+        Assert.DoesNotContain("localhost:1234", string.Join("\n", handler.Requests));
+
+        await ai.TranscribeAsync([1, 2, 3], cleanUp: false, default);
+        Assert.Contains("exactly as they are said", sent);
+
+        answer = "[[NO_SPEECH]]";
+        Assert.Equal("", (await ai.TranscribeAsync([1, 2, 3], cleanUp: true, default)).Text);
+
+        fixture.Store.Settings.GeminiApiKey = "";
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => ai.TranscribeAsync([1], true, default));
+        Assert.Contains("Gemini API key", error.Message);
+    }
+
+    [Fact]
+    public async Task SlowTranscriptionTimesOut()
+    {
+        using var fixture = new StoreFixture();
+        fixture.Store.Settings.GeminiApiKey = "key";
+        fixture.Store.Settings.RequestTimeoutSeconds = 1;
+        var ai = new AiService(fixture.Store, new ModelLimiter(fixture.Store), new HttpClient(new SlowHandler()));
+        await Assert.ThrowsAsync<RequestTimeoutException>(() => ai.TranscribeAsync([1], true, default));
     }
 
     private sealed class SlowHandler : HttpMessageHandler

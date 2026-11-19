@@ -15,8 +15,14 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         SystemBackdrop = new MicaBackdrop();
+        Look.ApplyToWindow(this);
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
+        // The caption buttons follow Windows, not the app's own light or dark setting.
+        var caption = Look.IsDark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
+        AppWindow.TitleBar.ButtonForegroundColor = caption;
+        AppWindow.TitleBar.ButtonHoverForegroundColor = caption;
+        AppWindow.TitleBar.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(Look.IsDark ? (byte)0x22 : (byte)0x14, caption.R, caption.G, caption.B);
         AppWindow.SetIcon(Ui.IconPath);
         VersionText.Text = "v" + App.Version;
         Ui.SizeAndCenter(this, 1040, 760);

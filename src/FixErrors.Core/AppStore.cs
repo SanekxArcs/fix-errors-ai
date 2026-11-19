@@ -82,7 +82,19 @@ public sealed class AppStore
         var path = Path.Combine(_dir, name);
         var temp = path + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(value, Json));
-        File.Move(temp, path, true);
+        // An antivirus or the search indexer can hold the file for a moment right after a write.
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                File.Move(temp, path, true);
+                return;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException && attempt < 5)
+            {
+                Thread.Sleep(20 * (attempt + 1));
+            }
+        }
     }
 
     // ── Settings ────────────────────────────────────────────────────────────

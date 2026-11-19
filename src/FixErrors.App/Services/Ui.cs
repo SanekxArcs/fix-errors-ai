@@ -38,6 +38,7 @@ internal static class Ui
     {
         window.Title = title;
         window.SystemBackdrop = new MicaBackdrop();
+        Look.ApplyToWindow(window);
         window.AppWindow.SetIcon(IconPath);
         // The system caption does not follow the app theme by itself (DWMWA_USE_IMMERSIVE_DARK_MODE).
         var dark = Application.Current.RequestedTheme == ApplicationTheme.Dark ? 1 : 0;
@@ -73,13 +74,17 @@ internal static class Ui
 
     public static void FillActions(ComboBox box, bool includeReplyAssist)
     {
+        var settings = App.Store.Settings;
+        var previous = TagOf(box);
         box.Items.Clear();
-        foreach (var action in Catalog.Actions)
+        foreach (var action in settings.ActionList())
         {
             if (!includeReplyAssist && action.Id == Catalog.ReplyAssist) continue;
-            box.Items.Add(Item(action.Label, action.Id));
+            box.Items.Add(Item(settings.ActionLabel(action.Id), action.Id));
         }
-        Select(box, Catalog.FixGrammar);
+        Select(box, previous);
+        if (box.SelectedItem == null) Select(box, Catalog.FixGrammar);
+        if (box.SelectedItem == null && box.Items.Count > 0) box.SelectedIndex = 0;
     }
 
     // "Just now" / "5 min ago" / "2 h ago" / "Yesterday" / short date.

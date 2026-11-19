@@ -76,7 +76,7 @@ internal sealed partial class HistoryPage : UserControl, IRefreshable
         {
             CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 1, 8, 2), VerticalAlignment = VerticalAlignment.Center,
             Background = Ui.Brush("SubtleFillColorSecondaryBrush"),
-            Child = new TextBlock { Text = Catalog.LabelFor(item.Action), Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] }
+            Child = new TextBlock { Text = App.Store.Settings.ActionLabel(item.Action), Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] }
         };
         head.Children.Add(badge);
         var time = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Ui.Brush("TextFillColorSecondaryBrush"), Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
@@ -114,7 +114,8 @@ internal sealed partial class HistoryPage : UserControl, IRefreshable
             Ui.FillDiff(original, result.Ops, DiffType.Del);
             Ui.FillDiff(fixedText, result.Ops, DiffType.Ins);
         }
-        panel.Children.Add(original);
+        // Dictation has no "before" text.
+        if (item.Original.Length > 0) panel.Children.Add(original);
         panel.Children.Add(fixedText);
 
         // Footer: compact meta plus the "Show more" toggle when the text is clamped.

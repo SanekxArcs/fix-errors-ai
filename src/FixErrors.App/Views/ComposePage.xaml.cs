@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Input;
 namespace FixErrorsAI.Views;
 
 /// <summary>Paste text, run an action, copy the result. Works without any other app.</summary>
-internal sealed partial class ComposePage : UserControl
+internal sealed partial class ComposePage : UserControl, IRefreshable
 {
     private CancellationTokenSource? _cancel;
 
@@ -16,6 +16,9 @@ internal sealed partial class ComposePage : UserControl
         InitializeComponent();
         Ui.FillActions(ActionBox, includeReplyAssist: true);
     }
+
+    // The action list is the user's own and may have changed on the Prompts page.
+    public void Refresh() => Ui.FillActions(ActionBox, includeReplyAssist: true);
 
     private void ActionBox_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
         ContextBox.Visibility = Ui.TagOf(ActionBox) == Catalog.ReplyAssist ? Visibility.Visible : Visibility.Collapsed;

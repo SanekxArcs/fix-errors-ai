@@ -16,21 +16,25 @@ Select text anywhere, press a shortcut, and the selection is replaced with the r
 | `Alt+Shift+A` | Reply Assist: refine your reply using the conversation as context |
 | `Alt+Shift+M` | Menu with all AI text tools at the cursor |
 | `Alt+Shift+L` | Fix keyboard layout (UA↔EN), works offline |
+| `Alt+Shift+V` | Voice input (beta, off by default): press, speak, press again |
 | `Alt+Shift+Esc` | Cancel the running request |
 
 Every shortcut can be changed in **Settings**, and each action can get its own shortcut.
 
 ## Features
 
-- **17 actions**: polish, grammar, four tones, official email, shorter/longer, translate to Polish/Ukrainian/English, Markdown and Slack formatting, layout fix, Reply Assist and a free-form AI prompt.
+- **17 built-in actions**: grammar, polish, four tones, official email, shorter/longer, translate to Polish/Ukrainian/English, Markdown and Slack formatting, layout fix, a free-form AI prompt and Reply Assist.
+- **Your own action list**: add prompts and translations, rename, rewrite, reorder or delete any action, reset one or restore the defaults. Menus, shortcuts and the Compose page follow the list.
 - **Providers**: Google Gemini or LM Studio, with an optional fallback provider, a per-request timeout, and "retry with another model" when a model is overloaded.
 - **Model budgets**: optional per-model request and token limits so you stay inside your quota.
 - **History**: the last 500 edits with highlighted changes, time and token totals.
 - **Frequent mistakes**: learned locally from your grammar fixes, with an optional AI summary of the patterns.
-- **Editable prompts** for every action.
+- **Themes**: Windows accent, the extension's colours, black & white or violet, each in light or dark. A new theme is applied after a restart (there is a button for it).
+- **Result message look**: where it appears (four screen positions, the middle, or next to the mouse pointer), its style or your own colours, text size and time on screen.
+- **Voice input (beta)**: the recording is written down by Gemini and typed at the cursor, optionally with grammar fixed. It needs a Gemini API key even when LM Studio is the provider, lasts up to 2 minutes and is never saved.
 - **Compose page** for pasting text and working inside the app.
 - **JSON export** in the same format as the extension.
-- Starts with Windows (optional), single instance, follows the system light/dark theme.
+- Starts with Windows (optional), single instance.
 
 ## Privacy
 
@@ -41,7 +45,7 @@ Your text is sent only to the provider you configure. Settings, history and mist
 Requires Windows 10 1809 or newer and the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
 
 ```powershell
-dotnet build FixErrorsAI.sln -c Debug -p:Platform=x64
+dotnet build FixErrorsAI.sln -c Debug
 dotnet test tests/FixErrors.Core.Tests
 dotnet run --project src/FixErrors.App -p:Platform=x64
 ```
@@ -67,6 +71,7 @@ Actions, default prompts and the model list mirror `extension for browsers/const
 ## Known limitations
 
 - The selection is read with a simulated `Ctrl+C` and written back with `Ctrl+V`. Text clipboard contents are restored afterwards; images or files on the clipboard are not.
+- Voice input is a toggle, not hold-to-talk: Windows global shortcuts do not report key release.
 - Apps running as Administrator cannot be read unless Fix Errors AI is also started as Administrator.
 - Terminals treat `Ctrl+C` as "interrupt", and some editors (for example VS Code) copy the whole line when nothing is selected.
 - The shortcuts are global, so with the browser extension installed too they take priority inside the browser. Change them in Settings if you want to keep both.

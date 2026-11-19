@@ -37,6 +37,9 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
+        // Light or dark is fixed once the first window exists.
+        Store = new AppStore();
+        Look.ApplyToApp(this, Store.Settings);
         // A tray app must survive a bug in one action; log it and keep running.
         UnhandledException += (_, e) =>
         {
@@ -67,8 +70,8 @@ public partial class App : Application
             return;
         }
 
+        Look.ApplyAccent(this);
         Win32.AllowDarkMenus();
-        Store = new AppStore();
         Ai = new AiService(Store, new ModelLimiter(Store));
         Host = new HostWindow(DispatcherQueue.GetForCurrentThread());
         Runner = new ActionRunner(Store, Ai, Host);
@@ -84,7 +87,22 @@ public partial class App : Application
 
         Main = new MainWindow();
         // Started with Windows: stay in the tray until asked for.
-        if (!Environment.GetCommandLineArgs().Contains(HiddenArgument, StringComparer.OrdinalIgnoreCase)) Main.Activate();    }
+        if (!Environment.GetCommandLineArgs().Contains(HiddenArgument, StringComparer.OrdinalIgnoreCase)) Main.Activate();
+    }
+
+    /// <summary>Starts the app again, e.g. to apply a new theme.</summary>
+    internal static void Restart()
+    {
+        var path = Environment.ProcessPath;
+        Quitting = true;
+        Runner.Shutdown();
+        Host.Dispose();
+        // The new instance must not find this one still holding the single-instance lock.
+        try { _singleInstance?.ReleaseMutex(); } catch (Exception) { }
+        _singleInstance?.Dispose();
+        if (path != null) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = false });
+        Environment.Exit(0);
+    }
 
     internal static void ShowMainWindow()
     {
@@ -133,8 +151,11 @@ public partial class App : Application
     internal static void ApplyHotkeys()
     {
         var settings = Store.Settings;
-        var hotkeys = Catalog.Hotkeys.Select(hotkey => (hotkey.Id, settings.GetHotkey(hotkey.Id))).ToList();
-        foreach (var action in Catalog.Actions)
+        var hotkeys = Catalog.Hotkeys
+            // The voice shortcut exists only while voice input is turned on.
+            .Where(hotkey => hotkey.Id != Catalog.HotkeyVoice || settings.VoiceEnabled)
+            .Select(hotkey => (hotkey.Id, settings.GetHotkey(hotkey.Id))).ToList();
+        foreach (var action in settings.ActionList())
         {
             var id = Catalog.ActionHotkeyPrefix + action.Id;
             hotkeys.Add((id, settings.GetHotkey(id)));
