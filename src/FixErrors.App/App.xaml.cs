@@ -76,7 +76,12 @@ public partial class App : Application
         Host = new HostWindow(DispatcherQueue.GetForCurrentThread());
         Runner = new ActionRunner(Store, Ai, Host);
 
-        Host.HotkeyPressed += id => _ = Runner.HandleHotkeyAsync(id);
+        Host.HotkeyPressed += id =>
+        {
+            // The window in front can change a moment before the shortcuts are given up.
+            if (!InDisabledApp()) _ = Runner.HandleHotkeyAsync(id);
+        };
+        Host.ForegroundChanged += ApplyAppBlock;
         Host.CancelPressed += Runner.CancelActive;
         Host.TrayClicked += ToggleMainWindow;
         Host.ShowRequested += ShowMainWindow;
@@ -161,8 +166,15 @@ public partial class App : Application
             hotkeys.Add((id, settings.GetHotkey(id)));
         }
         HotkeyProblems = Host.ApplyHotkeys(hotkeys);
+        ApplyAppBlock();
         HotkeysApplied?.Invoke();
     }
+
+    private static bool InDisabledApp() =>
+        Store.Settings.DisabledApps.Count > 0 && Store.Settings.IsAppDisabled(Win32.ProcessName(Win32.GetForegroundWindow()));
+
+    /// <summary>Gives the shortcuts up while a program from Settings → "Apps where it stays off" is in front.</summary>
+    internal static void ApplyAppBlock() => Host.SetBlocked(InDisabledApp());
 
     /// <summary>Adds or removes the app from the current user's startup programs.</summary>
     internal static bool ApplyAutoStart(bool enabled)

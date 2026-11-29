@@ -42,6 +42,7 @@ internal sealed partial class SettingsPage : UserControl, IRefreshable
     {
         // The action list is the user's own and may have changed on the Prompts page.
         BuildActionHotkeys();
+        RenderApps();
         UpdateLook();
         RenderLimits();
         UpdateHotkeyWarnings();

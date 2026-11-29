@@ -32,6 +32,7 @@ Every shortcut can be changed in **Settings**, and each action can get its own s
 - **Themes**: Windows accent, the extension's colours, black & white or violet, each in light or dark. A new theme is applied after a restart (there is a button for it).
 - **Result message look**: where it appears (four screen positions, the middle, or next to the mouse pointer), its style or your own colours, text size and time on screen.
 - **Voice input (beta)**: the recording is written down by Gemini and typed at the cursor, optionally with grammar fixed. It needs a Gemini API key even when LM Studio is the provider, lasts up to 2 minutes and is never saved.
+- **Apps where it stays off**: a list of programs (for example `chrome.exe`) in which the shortcuts do nothing and the program receives the keys itself.
 - **Compose page** for pasting text and working inside the app.
 - **JSON export** in the same format as the extension.
 - Starts with Windows (optional), single instance.
@@ -74,4 +75,5 @@ Actions, default prompts and the model list mirror `extension for browsers/const
 - Voice input is a toggle, not hold-to-talk: Windows global shortcuts do not report key release.
 - Apps running as Administrator cannot be read unless Fix Errors AI is also started as Administrator.
 - Terminals treat `Ctrl+C` as "interrupt", and some editors (for example VS Code) copy the whole line when nothing is selected.
-- The shortcuts are global, so with the browser extension installed too they take priority inside the browser. Change them in Settings if you want to keep both.
+- The shortcuts are global, so with the browser extension installed too they take priority inside the browser. To keep both, add the browser to **Settings → Apps where it stays off**, or change the shortcuts.
+- "Apps where it stays off" matches the program that owns the window in front. Microsoft Store apps often share one host program (`ApplicationFrameHost.exe`), so they cannot be told apart.

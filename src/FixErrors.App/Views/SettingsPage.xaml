@@ -77,6 +77,31 @@
                 </Border>
             </StackPanel>
 
+            <!-- Apps where it stays off -->
+            <StackPanel Spacing="8">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Apps where it stays off" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap"
+                               Text="While one of these programs is in front, the shortcuts do nothing here and the program receives the keys itself." />
+                </StackPanel>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel Spacing="12">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="AppBox" Header="Program" IsEditable="True" HorizontalAlignment="Stretch"
+                                      PlaceholderText="Pick a running program or type its name, e.g. chrome.exe"
+                                      TextSubmitted="AppBox_TextSubmitted" />
+                            <Button Grid.Column="1" Content="Add" VerticalAlignment="Bottom" Click="AddApp_Click" />
+                        </Grid>
+                        <TextBlock x:Name="NoApps" Style="{StaticResource Muted}" Text="No programs yet. The shortcuts work everywhere." />
+                        <StackPanel x:Name="AppList" Spacing="8" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
             <!-- Appearance -->
             <StackPanel Spacing="8">
                 <StackPanel Spacing="2">
@@ -248,7 +273,7 @@
                     <StackPanel x:Name="ActionHotkeyList" Spacing="10" />
                 </Expander>
                 <InfoBar IsOpen="True" IsClosable="False" Severity="Informational"
-                         Message="Alt+Shift+Esc cancels a running request and leaves your text untouched. If the browser extension is installed too, these shortcuts take priority inside the browser; change them here or there to use both." />
+                         Message="Alt+Shift+Esc cancels a running request and leaves your text untouched. If the browser extension is installed too, these shortcuts take priority inside the browser; add the browser to &quot;Apps where it stays off&quot; above, or change the shortcuts here or there." />
             </StackPanel>
 
             <!-- About -->

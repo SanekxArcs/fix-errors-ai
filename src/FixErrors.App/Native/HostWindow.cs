@@ -31,7 +31,9 @@ internal sealed class HostWindow : IDisposable
     private List<(string Id, string Accelerator)> _configured = new();
     private NOTIFYICONDATA _tray;
     private IntPtr _icon;
-    private bool _trayAdded, _cancelRegistered, _suspended;
+    private readonly WinEventProc _foregroundProc; // kept alive while the hook is set
+    private readonly IntPtr _foregroundHook;
+    private bool _trayAdded, _cancelRegistered, _suspended, _blocked;
 
     public IntPtr Handle { get; }
 
@@ -40,6 +42,8 @@ internal sealed class HostWindow : IDisposable
     public event Action? TrayClicked;
     public event Action? TrayMenuRequested;
     public event Action? ShowRequested;
+    /// <summary>Another window came to the front.</summary>
+    public event Action? ForegroundChanged;
 
     public HostWindow(DispatcherQueue dispatcher)
     {
@@ -59,6 +63,15 @@ internal sealed class HostWindow : IDisposable
         Handle = Win32.CreateWindowExW((uint)Win32.WS_EX_TOOLWINDOW, ClassName, Catalog.AppName, Win32.WS_POPUP,
             0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
         if (Handle == IntPtr.Zero) throw new InvalidOperationException("Could not create the background window.");
+
+        // Reported on this thread through its message loop; nothing is injected into other programs.
+        _foregroundProc = (_, eventType, _, _, _, _, _) =>
+        {
+            if (eventType is Win32.EVENT_SYSTEM_FOREGROUND or Win32.EVENT_SYSTEM_MINIMIZEEND)
+                _dispatcher.TryEnqueue(() => ForegroundChanged?.Invoke());
+        };
+        _foregroundHook = Win32.SetWinEventHook(Win32.EVENT_SYSTEM_FOREGROUND, Win32.EVENT_SYSTEM_MINIMIZEEND,
+            IntPtr.Zero, _foregroundProc, 0, 0, 0);
     }
 
     private IntPtr WindowProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
@@ -102,7 +115,27 @@ internal sealed class HostWindow : IDisposable
     {
         _configured = hotkeys.ToList();
         _suspended = false;
-        return Register();
+        var problems = Register();
+        if (_blocked) Unregister();
+        return problems;
+    }
+
+    private void Unregister()
+    {
+        foreach (var id in _hotkeyIds.Keys) Win32.UnregisterHotKey(Handle, id);
+        _hotkeyIds.Clear();
+    }
+
+    /// <summary>
+    /// Gives the shortcuts up while a program the user switched the app off for is in front,
+    /// so that program (or a browser extension in it) receives the keys itself.
+    /// </summary>
+    public void SetBlocked(bool blocked)
+    {
+        if (blocked == _blocked) return;
+        _blocked = blocked;
+        if (blocked) Unregister();
+        else if (!_suspended) Register();
     }
 
     private Dictionary<string, HotkeyStatus> Register()
@@ -131,8 +164,7 @@ internal sealed class HostWindow : IDisposable
     {
         if (_suspended) return;
         _suspended = true;
-        foreach (var id in _hotkeyIds.Keys) Win32.UnregisterHotKey(Handle, id);
-        _hotkeyIds.Clear();
+        Unregister();
     }
 
     // The cancel shortcut only exists while a request is running, so Alt+Shift+Esc
@@ -218,8 +250,8 @@ internal sealed class HostWindow : IDisposable
 
     public void Dispose()
     {
-        foreach (var id in _hotkeyIds.Keys) Win32.UnregisterHotKey(Handle, id);
-        _hotkeyIds.Clear();
+        if (_foregroundHook != IntPtr.Zero) Win32.UnhookWinEvent(_foregroundHook);
+        Unregister();
         SetCancelHotkey(false);
         if (_trayAdded) { Win32.Shell_NotifyIconW(Win32.NIM_DELETE, ref _tray); _trayAdded = false; }
         if (_icon != IntPtr.Zero) { Win32.DestroyIcon(_icon); _icon = IntPtr.Zero; }

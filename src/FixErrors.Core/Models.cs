@@ -149,6 +149,25 @@ public sealed class Settings
     public Dictionary<string, string> Hotkeys { get; set; } = new();
     public bool AutoStart { get; set; }
 
+    /// <summary>Programs where the shortcuts are switched off, as lower-case program names without ".exe".</summary>
+    public List<string> DisabledApps { get; set; } = new();
+
+    /// <summary>"C:\Apps\Chrome.exe", "chrome.exe" and " Chrome " all name the program "chrome".</summary>
+    public static string AppKey(string? name)
+    {
+        var key = (name ?? "").Trim().Trim('"');
+        var slash = key.LastIndexOfAny(['\\', '/']);
+        if (slash >= 0) key = key[(slash + 1)..];
+        if (key.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) key = key[..^4];
+        return key.Trim().ToLowerInvariant();
+    }
+
+    public bool IsAppDisabled(string? name)
+    {
+        var key = AppKey(name);
+        return key.Length > 0 && DisabledApps.Any(app => AppKey(app) == key);
+    }
+
     public string GetHotkey(string id)
     {
         if (Hotkeys.TryGetValue(id, out var value)) return value ?? "";

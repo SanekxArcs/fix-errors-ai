@@ -135,6 +135,23 @@ public class StoreTests
     }
 }
 
+public class DisabledAppsTests
+{
+    [Theory]
+    [InlineData("chrome", true)]
+    [InlineData("Chrome.EXE", true)]
+    [InlineData(@"C:\Program Files\Google\Chrome\Application\chrome.exe", true)]
+    [InlineData("chromium", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void ProgramsAreMatchedByNameWhateverTheSpelling(string? name, bool expected)
+    {
+        var settings = new Settings { DisabledApps = ["chrome", " Slack.exe "] };
+        Assert.Equal(expected, settings.IsAppDisabled(name));
+        Assert.True(settings.IsAppDisabled("slack"));
+    }
+}
+
 public class ActionListTests
 {
     [Fact]

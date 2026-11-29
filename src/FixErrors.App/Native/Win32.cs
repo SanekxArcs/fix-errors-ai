@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 namespace FixErrorsAI.Native;
 
 internal delegate IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+internal delegate void WinEventProc(IntPtr hook, uint eventType, IntPtr hWnd, int idObject, int idChild, uint thread, uint time);
 
 [StructLayout(LayoutKind.Sequential)]
 internal struct POINT { public int X, Y; }
@@ -197,6 +198,26 @@ internal static class Win32
         GetMonitorInfoW(monitor, ref info);
         var scale = GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 : 1.0;
         return (info.rcWork, scale);
+    }
+
+    public const uint EVENT_SYSTEM_FOREGROUND = 0x0003, EVENT_SYSTEM_MINIMIZEEND = 0x0017;
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr module, WinEventProc callback, uint processId, uint threadId, uint flags);
+    [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
+
+    /// <summary>The program a window belongs to, like "chrome", or "" when it cannot be read.</summary>
+    public static string ProcessName(IntPtr hWnd)
+    {
+        if (hWnd == IntPtr.Zero) return "";
+        GetWindowThreadProcessId(hWnd, out var pid);
+        if (pid == 0) return "";
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById((int)pid);
+            return process.ProcessName;
+        }
+        catch (Exception) { return ""; }
     }
 
     public static bool IsOwnWindow(IntPtr hWnd)
