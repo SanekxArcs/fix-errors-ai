@@ -4,7 +4,69 @@ importScripts('constants.js', 'model-limits.js', 'learning.js');
 chrome.runtime.onInstalled.addListener(() => {
   createContextMenus();
   chrome.storage.local.remove("includeContext").catch(console.error);
+  syncVoiceInputScript();
 });
+
+chrome.runtime.onStartup.addListener(() => syncVoiceInputScript());
+
+// ─── Voice input (beta) ──────────────────────────────────────────────────────
+// voice.js runs on every page only while the beta is on and the optional host
+// permissions are granted. Calls are chained so two quick toggles can't race
+// into a "duplicate script ID" error.
+const VOICE_SCRIPT_ID = "lbx-voice-input";
+// voice-look.js (how the dial looks) has to load before voice.js.
+const VOICE_SCRIPT_FILES = ["voice-look.js", "voice.js"];
+const voiceControllers = new Map();
+let voiceSyncChain = Promise.resolve();
+
+function syncVoiceInputScript({ injectOpenTabs = false } = {}) {
+  voiceSyncChain = voiceSyncChain.then(async () => {
+    const { voiceInputEnabled = false } = await chrome.storage.local.get("voiceInputEnabled");
+    const granted = await chrome.permissions.contains({ origins: VOICE_INPUT_ORIGINS });
+    const registered = await chrome.scripting.getRegisteredContentScripts({ ids: [VOICE_SCRIPT_ID] });
+    const wanted = voiceInputEnabled && granted;
+    if (wanted && !registered.length) {
+      await chrome.scripting.registerContentScripts([{
+        id: VOICE_SCRIPT_ID, matches: VOICE_INPUT_ORIGINS, js: VOICE_SCRIPT_FILES, allFrames: true, runAt: "document_idle"
+      }]);
+    } else if (wanted && registered[0].js?.join() !== VOICE_SCRIPT_FILES.join()) {
+      // Registered by an older version with a different file list.
+      await chrome.scripting.updateContentScripts([{ id: VOICE_SCRIPT_ID, js: VOICE_SCRIPT_FILES }]);
+    } else if (!wanted && registered.length) {
+      await chrome.scripting.unregisterContentScripts({ ids: [VOICE_SCRIPT_ID] });
+    }
+    // Tabs that were already open get the script too, so nobody has to reload.
+    if (wanted && injectOpenTabs) {
+      const tabs = await chrome.tabs.query({ url: VOICE_INPUT_ORIGINS });
+      await Promise.all(tabs.map(tab => chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: VOICE_SCRIPT_FILES }).catch(() => {})));
+    }
+  }).catch(error => console.warn("Could not update voice input:", error));
+  return voiceSyncChain;
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && "voiceInputEnabled" in changes) {
+    syncVoiceInputScript({ injectOpenTabs: Boolean(changes.voiceInputEnabled.newValue) });
+  }
+});
+chrome.permissions.onAdded.addListener(() => syncVoiceInputScript());
+chrome.permissions.onRemoved.addListener(() => syncVoiceInputScript());
+
+async function cleanUpVoiceText(request) {
+  const text = String(request.text || "").trim();
+  if (!text) throw new Error("Nothing was dictated.");
+  const requestId = String(request.requestId || "");
+  const controller = new AbortController();
+  voiceControllers.set(requestId, controller);
+  try {
+    const settings = await chrome.storage.local.get(PROVIDER_SETTING_KEYS);
+    const result = await callConfiguredAI(text, settings, "voiceCleanup", controller.signal, "", null, null, requestTimeoutMs(settings));
+    if (!result.text) throw new Error("The AI returned no text.");
+    return { ok: true, text: result.text, tokens: result.tokens };
+  } finally {
+    if (voiceControllers.get(requestId) === controller) voiceControllers.delete(requestId);
+  }
+}
 
 function createContextMenus() {
   chrome.contextMenus.removeAll(() => {
@@ -217,6 +279,24 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   } else if (request.action === "summarizeMistakes") {
     summarizeMistakes().then(summary => sendResponse({ ok: true, summary })).catch(error => sendResponse({ ok: false, error: error.message || "Could not summarize your mistakes." }));
     return true;
+  } else if (request.action === "voiceCleanup") {
+    cleanUpVoiceText(request).then(sendResponse).catch(error => sendResponse({
+      ok: false, error: isAbortError(error) ? "Cancelled." : error.message || "AI cleanup failed."
+    }));
+    return true;
+  } else if (request.action === "voiceCancel") {
+    voiceControllers.get(String(request.requestId || ""))?.abort();
+  } else if (request.action === "voiceLog") {
+    if (typeof request.original !== "string" || typeof request.fixed !== "string") return;
+    addHistoryEntry({
+      timestamp: new Date().toISOString(),
+      original: request.original.slice(0, 20000),
+      fixed: request.fixed.slice(0, 20000),
+      action: "voiceCleanup",
+      applied: Boolean(request.applied),
+      tokens: request.tokens || null,
+      responseTimeMs: Number(request.responseTimeMs) || 0
+    }).catch(error => console.warn("Could not save the voice entry:", error));
   } else if (request.action === "cancelReview") {
     reviewControllers.get(request.reviewId)?.abort();
     chrome.storage.session.remove(`review:${request.reviewId}`);
@@ -251,12 +331,17 @@ async function handleContextMenuClick(info, tab) {
 chrome.commands.onCommand.addListener(command => handleCommand(command));
 
 async function handleCommand(command) {
-  if (!["fix_grammar", "fix_selected", "ai_prompt", "open_refine"].includes(command)) return;
+  if (!["fix_grammar", "fix_selected", "ai_prompt", "open_refine", "voice_input"].includes(command)) return;
   reportShortcutStatus("…", "#6377e8");
   let tab;
   try {
     [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab) throw new Error("No active browser tab was found.");
+    if (command === "voice_input") {
+      await startVoiceFromShortcut(tab);
+      reportShortcutStatus("✓", "#16845b");
+      return;
+    }
     await injectContentScript(tab.id);
     if (command !== "open_refine") await notifyTab(tab.id, { action: "dismissReview" });
     const frameId = await focusedFrameId(tab.id);
@@ -307,6 +392,23 @@ async function handleCommand(command) {
       });
     }
     reportShortcutStatus("!", "#c33b3b");
+  }
+}
+
+// The shortcut works even where voice.js isn't registered (beta off, or the
+// site access not granted): activeTab lets us inject it into this tab now.
+async function startVoiceFromShortcut(tab) {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: VOICE_SCRIPT_FILES });
+  } catch {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: VOICE_SCRIPT_FILES });
+  }
+  const frameId = await focusedFrameId(tab.id);
+  const response = await chrome.tabs.sendMessage(tab.id, { action: "voiceShortcut" }, { frameId }).catch(() => null);
+  if (!response?.ok) {
+    // The error toast lives in content.js.
+    await injectContentScript(tab.id).catch(() => {});
+    throw new Error(response?.error || "Voice input isn't available in this field.");
   }
 }
 

@@ -648,6 +648,173 @@ document.addEventListener("DOMContentLoaded", async () => {
     el.addEventListener("input", saveSettings);
   });
 
+  // ─── Voice input (beta) ──────────────────────────────────────────────────
+  const voiceEnabledCheckbox = document.getElementById("voiceInputEnabled");
+  const voiceOptions = document.getElementById("voice-input-options");
+  const voiceLanguageSelect = document.getElementById("voiceLanguage");
+  const voiceCleanupCheckbox = document.getElementById("voiceAiCleanup");
+  const voiceExtraRow = document.getElementById("voiceExtraLanguages");
+  let voiceExtraLanguages = [];
+  const voiceError = document.getElementById("voice-input-error");
+  const speechSupported = "SpeechRecognition" in window || "webkitSpeechRecognition" in window;
+  // Shared with voice.js; no English (Chrome aborts it right away).
+  const VOICE_LANGUAGES = globalThis.LBX_VOICE_LOOK.LANGUAGES;
+  const browserLanguages = navigator.languages?.length ? navigator.languages : [navigator.language];
+
+  VOICE_LANGUAGES.forEach(language => {
+    const option = document.createElement("option");
+    option.value = language.id;
+    option.textContent = language.label;
+    voiceLanguageSelect.appendChild(option);
+  });
+
+  // Same rule as voice.js: "uk" matches "uk-UA"; two regions of one language don't match.
+  function sameVoiceLanguage(a, b) {
+    const x = a.toLowerCase(), y = b.toLowerCase();
+    return x === y || (!x.includes("-") && y.startsWith(`${x}-`)) || (!y.includes("-") && x.startsWith(`${y}-`));
+  }
+
+  // Chips for every language except the main one, which already has the mic.
+  // At most two: they go on the top and bottom halves of the mic ring.
+  const MAX_VOICE_EXTRA_LANGUAGES = 2;
+  function renderVoiceExtraLanguages() {
+    const main = voiceLanguageSelect.value || globalThis.LBX_VOICE_LOOK.mainLanguage("", browserLanguages);
+    voiceExtraLanguages = voiceExtraLanguages.filter(id => !sameVoiceLanguage(id, main)).slice(0, MAX_VOICE_EXTRA_LANGUAGES);
+    const full = voiceExtraLanguages.length >= MAX_VOICE_EXTRA_LANGUAGES;
+    voiceExtraRow.textContent = "";
+    VOICE_LANGUAGES.filter(language => language.id && !sameVoiceLanguage(language.id, main)).forEach(language => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip";
+      chip.textContent = language.label;
+      const selected = voiceExtraLanguages.includes(language.id);
+      chip.setAttribute("aria-pressed", String(selected));
+      chip.disabled = full && !selected;
+      if (chip.disabled) chip.title = "Two extra languages already chosen. Turn one off first.";
+      chip.addEventListener("click", async () => {
+        const on = !voiceExtraLanguages.includes(language.id);
+        if (on && voiceExtraLanguages.length >= MAX_VOICE_EXTRA_LANGUAGES) return;
+        voiceExtraLanguages = on ? [...voiceExtraLanguages, language.id] : voiceExtraLanguages.filter(id => id !== language.id);
+        renderVoiceExtraLanguages();
+        await chrome.storage.local.set({ voiceExtraLanguages });
+        flashSaved();
+      });
+      voiceExtraRow.appendChild(chip);
+    });
+    renderVoiceLookPreview();
+  }
+
+  function showVoiceError(message) {
+    voiceError.textContent = message;
+    voiceError.hidden = !message;
+  }
+
+  async function loadVoiceSettings() {
+    const { voiceInputEnabled = false, voiceLanguage = "", voiceExtraLanguages: extras = [], voiceAiCleanup = true } =
+      await chrome.storage.local.get(["voiceInputEnabled", "voiceLanguage", "voiceExtraLanguages", "voiceAiCleanup"]);
+    // The setting only counts while the site access it needs is still granted.
+    const granted = await chrome.permissions.contains({ origins: VOICE_INPUT_ORIGINS });
+    voiceEnabledCheckbox.checked = voiceInputEnabled && granted;
+    voiceLanguageSelect.value = globalThis.LBX_VOICE_LOOK.mainLanguage(voiceLanguage, browserLanguages);
+    voiceCleanupCheckbox.checked = voiceAiCleanup !== false;
+    voiceExtraLanguages = Array.isArray(extras) ? extras.filter(globalThis.LBX_VOICE_LOOK.isSupported) : [];
+    renderVoiceExtraLanguages();
+    voiceOptions.hidden = !voiceEnabledCheckbox.checked;
+    if (!speechSupported) {
+      voiceEnabledCheckbox.disabled = true;
+      showVoiceError("This browser doesn't support speech recognition. Voice input works in Chrome and Edge.");
+    }
+  }
+
+  voiceEnabledCheckbox.addEventListener("change", async () => {
+    showVoiceError("");
+    const enabled = voiceEnabledCheckbox.checked;
+    if (enabled) {
+      // Must be the first await so the request still counts as a user gesture.
+      const granted = await chrome.permissions.request({ origins: VOICE_INPUT_ORIGINS }).catch(() => false);
+      if (!granted) {
+        voiceEnabledCheckbox.checked = false;
+        showVoiceError("Voice input needs access to websites to show the mic button. Nothing was changed.");
+        return;
+      }
+    }
+    await chrome.storage.local.set({ voiceInputEnabled: enabled });
+    if (!enabled) {
+      // Give the site access back; required permissions are kept by the browser.
+      await chrome.permissions.remove({ origins: VOICE_INPUT_ORIGINS }).catch(() => {});
+    }
+    voiceOptions.hidden = !enabled;
+    flashSaved();
+  });
+
+  voiceLanguageSelect.addEventListener("change", async () => {
+    renderVoiceExtraLanguages();
+    await chrome.storage.local.set({ voiceLanguage: voiceLanguageSelect.value, voiceExtraLanguages });
+    flashSaved();
+  });
+
+  voiceCleanupCheckbox.addEventListener("change", async () => {
+    await chrome.storage.local.set({ voiceAiCleanup: voiceCleanupCheckbox.checked });
+    flashSaved();
+  });
+
+  // ─── Mic button look (voice-look.js draws it, here and on the page) ────────
+  const VOICE_LOOK = globalThis.LBX_VOICE_LOOK;
+  const voiceLookSelects = {
+    size: document.getElementById("voiceDialSize"),
+    style: document.getElementById("voiceDialStyle"),
+    text: document.getElementById("voiceDialText")
+  };
+  const voiceLookPreview = document.getElementById("voiceLookPreview");
+  let voiceLook = VOICE_LOOK.normalize();
+  let voicePreviewDial = null;
+
+  function currentVoiceLook() {
+    return VOICE_LOOK.normalize({
+      [VOICE_LOOK.STORAGE_KEYS.size]: voiceLookSelects.size.value,
+      [VOICE_LOOK.STORAGE_KEYS.style]: voiceLookSelects.style.value,
+      [VOICE_LOOK.STORAGE_KEYS.text]: voiceLookSelects.text.value
+    });
+  }
+
+  // The ring as the page will show it. Without extra languages there is no
+  // ring, so the preview borrows two to show the style.
+  function renderVoiceLookPreview() {
+    if (!voicePreviewDial) {
+      const shadowRoot = voiceLookPreview.attachShadow({ mode: "open" });
+      shadowRoot.innerHTML = `<style>* { box-sizing: border-box; } ${VOICE_LOOK.css(VOICE_LOOK.UI)}
+        .dial { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }</style>${VOICE_LOOK.dialMarkup()}`;
+      voicePreviewDial = shadowRoot.querySelector(".dial");
+    }
+    const main = voiceLanguageSelect.value || globalThis.LBX_VOICE_LOOK.mainLanguage("", browserLanguages);
+    const example = !voiceExtraLanguages.length;
+    const extras = example
+      ? VOICE_LANGUAGES.filter(language => language.id && !sameVoiceLanguage(language.id, main)).slice(0, 2).map(language => language.id)
+      : voiceExtraLanguages;
+    const all = [main, ...extras];
+    VOICE_LOOK.applyLook(voicePreviewDial, voiceLook);
+    voicePreviewDial.dataset.extras = String(extras.length);
+    voicePreviewDial.querySelectorAll(".seg").forEach((segment, index) => VOICE_LOOK.setPart(segment, extras[index], all));
+    VOICE_LOOK.setPart(voicePreviewDial.querySelector(".mic"), main, all);
+    voiceLookPreview.title = example ? "Example: pick extra languages to see your own" : "";
+  }
+
+  Object.values(voiceLookSelects).forEach(select => select.addEventListener("change", async () => {
+    voiceLook = currentVoiceLook();
+    renderVoiceLookPreview();
+    const keys = VOICE_LOOK.STORAGE_KEYS;
+    await chrome.storage.local.set({ [keys.size]: voiceLook.size, [keys.style]: voiceLook.style, [keys.text]: voiceLook.text });
+    flashSaved();
+  }));
+
+  chrome.storage.local.get(Object.values(VOICE_LOOK.STORAGE_KEYS)).then(values => {
+    voiceLook = VOICE_LOOK.normalize(values);
+    for (const [name, select] of Object.entries(voiceLookSelects)) select.value = voiceLook[name];
+    renderVoiceLookPreview();
+  });
+
+  loadVoiceSettings();
+
   updateApiKeyWarning();
   loadShortcuts();
 
@@ -684,6 +851,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("shortcut-ai-prompt").textContent = aiPromptCmd?.shortcut || "Not set";
     document.getElementById("shortcut-open-refine").textContent = reviewCmd?.shortcut || "Not set";
     document.getElementById("shortcut-autoselect-label").textContent = fixCmd?.shortcut || "Not set";
+    const voiceShortcut = commands.find(c => c.name === "voice_input")?.shortcut || "Not set";
+    document.getElementById("shortcut-voice-input").textContent = voiceShortcut;
+    document.getElementById("shortcut-voice-label").textContent = voiceShortcut;
   }
 
   function formatDuration(totalMs) {

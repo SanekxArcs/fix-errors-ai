@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 await mkdir(resolve(root, 'public'), { recursive: true });
-for (const file of ['constants.js', 'model-limits.js', 'learning.js', 'content.js', 'popup.js', 'popup.html', 'popup.css']) {
+for (const file of ['constants.js', 'model-limits.js', 'learning.js', 'content.js', 'voice-look.js', 'voice.js', 'popup.js', 'popup.html', 'popup.css']) {
   await copyFile(resolve(root, file), resolve(root, 'public', file));
 }
 const background = await readFile(resolve(root, 'background.js'), 'utf8');

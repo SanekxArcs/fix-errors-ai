@@ -119,6 +119,73 @@
         </div>
       </section>
 
+      <section class="settings-group" aria-labelledby="settings-voice-title">
+        <div class="section-heading">
+          <h2 class="section-title" id="settings-voice-title">Voice input <span class="badge badge-outline">Beta</span></h2>
+          <span class="text-muted">Dictate into any text field, then let AI tidy it up.</span>
+        </div>
+        <div class="card">
+          <div class="card-content">
+            <div class="switch-row">
+              <label class="label" for="voiceInputEnabled">Show a mic button under focused text fields</label>
+              <input type="checkbox" id="voiceInputEnabled" class="switch" aria-describedby="voice-input-note" />
+            </div>
+            <div id="voice-input-options" class="provider-fields" hidden>
+              <div class="field">
+                <label class="label" for="voiceLanguage">Main language (mic button)</label>
+                <select id="voiceLanguage" class="select"></select>
+              </div>
+              <div class="field">
+                <span class="label" id="voice-extra-label">Extra languages (up to two)</span>
+                <div id="voiceExtraLanguages" class="chip-row" role="group" aria-labelledby="voice-extra-label" aria-describedby="voice-extra-note"></div>
+                <p id="voice-extra-note" class="text-muted">Choose up to two. They sit on a ring around the mic: the first on top, the second at the bottom. The keyboard shortcut opens the same ring at your mouse pointer.</p>
+              </div>
+              <div class="field">
+                <span class="label" id="voice-look-label">Mic button look</span>
+                <div class="voice-look" role="group" aria-labelledby="voice-look-label">
+                  <div class="limits-grid voice-look-options">
+                    <div class="field">
+                      <label class="label" for="voiceDialSize">Size</label>
+                      <select id="voiceDialSize" class="select">
+                        <option value="small">Small</option>
+                        <option value="medium">Medium</option>
+                        <option value="large">Large</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label class="label" for="voiceDialText">Text size</label>
+                      <select id="voiceDialText" class="select">
+                        <option value="small">Small</option>
+                        <option value="medium">Medium</option>
+                        <option value="large">Large</option>
+                      </select>
+                    </div>
+                    <div class="field voice-look-wide">
+                      <label class="label" for="voiceDialStyle">Languages shown as</label>
+                      <select id="voiceDialStyle" class="select">
+                        <option value="text">Text</option>
+                        <option value="tint">Text on a faded flag</option>
+                        <option value="flag-text">Text on a flag</option>
+                        <option value="flag">Flags only</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div id="voiceLookPreview" class="voice-look-preview" aria-label="Preview of the mic button"></div>
+                </div>
+                <p class="text-muted">Only changes how the button looks. Text is capped so it always fits the ring.</p>
+              </div>
+              <div class="switch-row">
+                <label class="label" for="voiceAiCleanup">Fix grammar and sentence structure with AI</label>
+                <input type="checkbox" id="voiceAiCleanup" class="switch" />
+              </div>
+            </div>
+            <p class="text-muted">No mic button on a field? Click into it and press <span id="shortcut-voice-label" class="kbd">Not set</span> to start and finish dictation. Set the shortcut in <code>chrome://extensions/shortcuts</code>.</p>
+            <p id="voice-input-error" class="field-error" role="alert" hidden></p>
+            <p id="voice-input-note" class="text-muted">Turning this on asks for access to all websites, because the button has to appear on every page. Your browser's speech recognition turns speech into text (Chrome sends the audio to Google), and each site asks once for the microphone.</p>
+          </div>
+        </div>
+      </section>
+
       <section class="settings-group" aria-labelledby="settings-advanced-title">
         <div class="section-heading">
           <h2 class="section-title" id="settings-advanced-title">Advanced</h2>
@@ -212,6 +279,11 @@
             <div class="switch-row">
               <span class="label">Review before applying (selection optional)</span>
               <span id="shortcut-open-refine" class="kbd">Alt+Shift+R</span>
+            </div>
+            <hr class="separator" />
+            <div class="switch-row">
+              <span class="label">Voice input (beta), in the clicked field</span>
+              <span id="shortcut-voice-input" class="kbd">Not set</span>
             </div>
           </div>
         </div>
@@ -354,6 +426,7 @@
     <script src="constants.js"></script>
     <script src="model-limits.js"></script>
     <script src="learning.js"></script>
+    <script src="voice-look.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

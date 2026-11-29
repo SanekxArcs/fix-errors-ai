@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Fix Errors AI",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Fix grammar, change tone, translate, or reply to messages on any site using AI — right from the right-click menu.",
   "permissions": [
     "contextMenus",
@@ -14,6 +14,10 @@
     "https://generativelanguage.googleapis.com/*",
     "http://localhost/*",
     "http://127.0.0.1/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
   ],
   "action": {
     "default_title": "Fix Errors AI",
@@ -56,6 +60,9 @@
         "mac": "Alt+Shift+R"
       },
       "description": "Review before applying (selection optional)"
+    },
+    "voice_input": {
+      "description": "Voice input (beta): dictate into the clicked text field"
     }
   },
   "icons": {

@@ -885,7 +885,11 @@ a.btn {
   cursor: pointer;
   transition: color 0.15s, background-color 0.15s, border-color 0.15s;
 }
-.chip:hover {
+.chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.chip:hover:not(:disabled) {
   color: hsl(var(--foreground));
 }
 .chip[aria-pressed="true"] {
@@ -1101,6 +1105,19 @@ a.btn {
 }
 .limits-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .limits-grid .field { margin: 0; min-width: 0; }
+
+/* Voice input: mic button look and its preview */
+.voice-look { display: flex; gap: var(--space-3); align-items: stretch; }
+.voice-look-options { flex: 1; min-width: 0; }
+.voice-look-wide { grid-column: 1 / -1; }
+.voice-look-preview {
+  position: relative;
+  flex: 0 0 96px;
+  min-height: 96px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius, 8px);
+  background: #1a1d21;
+}
 .limits-grid .input { width: 100%; }
 #limits-help a { color: inherit; text-decoration: underline; }
 
