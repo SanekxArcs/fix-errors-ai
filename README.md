@@ -16,10 +16,10 @@ Select text anywhere, press a shortcut, and the selection is replaced with the r
 | `Alt+Shift+A` | Reply Assist: refine your reply using the conversation as context |
 | `Alt+Shift+M` | Menu with all AI text tools at the cursor |
 | `Alt+Shift+L` | Fix keyboard layout (UA↔EN), works offline |
-| `Alt+Shift+V` | Voice input (beta, off by default): press, speak, press again |
+| `Alt+Shift+V` | Voice input (beta, off by default): hold while you speak, or click to start and click again to finish. `Esc` cancels. The trigger can also be a mouse button |
 | `Alt+Shift+Esc` | Cancel the running request |
 
-Every shortcut can be changed in **Settings**, and each action can get its own shortcut.
+Every shortcut can be changed in **Settings**, and each action can get its own shortcut. The voice trigger is learned by pressing the new key combination or mouse button (middle, X1 or X2, with Ctrl/Alt/Shift/Win if you like) twice.
 
 ## Features
 
@@ -31,7 +31,7 @@ Every shortcut can be changed in **Settings**, and each action can get its own s
 - **Frequent mistakes**: learned locally from your grammar fixes, with an optional AI summary of the patterns.
 - **Themes**: Windows accent, the extension's colours, black & white or violet, each in light or dark. A new theme is applied after a restart (there is a button for it).
 - **Result message look**: where it appears (four screen positions, the middle, or next to the mouse pointer), its style or your own colours, text size and time on screen.
-- **Voice input (beta)**: the recording is written down by Gemini and typed at the cursor, optionally with grammar fixed. It needs a Gemini API key even when LM Studio is the provider, lasts up to 2 minutes and is never saved.
+- **Voice input (beta)**: push-to-talk dictation. Hold the trigger (a key combination or a mouse button) while you speak, or click it to start and again to finish. The recording is written down by Gemini and pasted at the cursor, optionally with grammar fixed and a trailing space. A small indicator shows the live level and time, stays out of screenshots and screen sharing, and never takes the focus. Optional: keep the microphone ready so the half second before the press is kept, a beep on start and stop. It needs a Gemini API key even when LM Studio is the provider, lasts up to 2 minutes and is never saved.
 - **Apps where it stays off**: a list of programs (for example `chrome.exe`) in which the shortcuts do nothing and the program receives the keys itself.
 - **Compose page** for pasting text and working inside the app.
 - **JSON export** in the same format as the extension.
@@ -64,15 +64,15 @@ Then start `publish\FixErrorsAI.exe`.
 | Path | Contents |
 | --- | --- |
 | `src/FixErrors.Core` | UI-free logic: actions and prompts, AI providers, model limits, history, learning, layout fix, settings storage |
-| `src/FixErrors.App` | WinUI 3 app: windows and pages, global hotkeys, tray icon, selection capture and paste |
+| `src/FixErrors.App` | WinUI 3 app: windows and pages, global hotkeys, voice trigger hooks and microphone, tray icon, selection capture and paste |
 | `tests/FixErrors.Core.Tests` | Unit tests for the core library |
 
 Actions, default prompts and the model list mirror `extension for browsers/constants.js` in the extension repository. Update both when one changes.
 
 ## Known limitations
 
-- The selection is read with a simulated `Ctrl+C` and written back with `Ctrl+V`. Text clipboard contents are restored afterwards; images or files on the clipboard are not.
-- Voice input is a toggle, not hold-to-talk: Windows global shortcuts do not report key release.
+- The selection is read with a simulated `Ctrl+C` and written back with `Ctrl+V`. The result is kept out of the clipboard history, and once the app in front has read it, what the clipboard held before (text, pictures, files, rich text) is put back. If the app does not read it within 1.5 seconds, the result stays on the clipboard so you can press `Ctrl+V` yourself.
+- The voice trigger is watched with low-level keyboard and mouse hooks, so it works with any key or the middle and side mouse buttons, but not inside apps running as Administrator.
 - Apps running as Administrator cannot be read unless Fix Errors AI is also started as Administrator.
 - Terminals treat `Ctrl+C` as "interrupt", and some editors (for example VS Code) copy the whole line when nothing is selected.
 - The shortcuts are global, so with the browser extension installed too they take priority inside the browser. To keep both, add the browser to **Settings → Apps where it stays off**, or change the shortcuts.
