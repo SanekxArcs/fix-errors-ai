@@ -39,6 +39,37 @@ public readonly record struct Hotkey(HotkeyModifiers Modifiers, uint VirtualKey)
     /// <summary>Name of a key that can end a shortcut, or null for modifiers and unsupported keys.</summary>
     public static string? KeyName(uint virtualKey) => KeyNames.GetValueOrDefault(virtualKey);
 
+    /// <summary>The virtual-key code of one key name such as "V", "F13" or "Space". Modifiers are not keys here.</summary>
+    public static bool TryParseKey(string part, out uint key)
+    {
+        key = 0;
+        if (part.Length == 1 && char.IsAsciiLetterOrDigit(part[0])) key = char.ToUpperInvariant(part[0]);
+        else if (part.Length is 2 or 3 && (part[0] is 'F' or 'f') && uint.TryParse(part[1..], out var f) && f is >= 1 and <= 24) key = 0x70 + f - 1;
+        else if (NamedKeys.TryGetValue(part, out var named)) key = named;
+        return key != 0;
+    }
+
+    /// <summary>The modifier a name like "Ctrl" or "Win" stands for, or None.</summary>
+    public static HotkeyModifiers ModifierNamed(string part) => part.ToLowerInvariant() switch
+    {
+        "ctrl" or "control" => HotkeyModifiers.Ctrl,
+        "alt" => HotkeyModifiers.Alt,
+        "shift" => HotkeyModifiers.Shift,
+        "win" or "super" or "meta" => HotkeyModifiers.Win,
+        _ => HotkeyModifiers.None
+    };
+
+    /// <summary>"Ctrl+Alt" for a set of modifiers, in the order shortcuts are written; "" for none.</summary>
+    public static string ModifierText(HotkeyModifiers modifiers)
+    {
+        var parts = new List<string>();
+        if (modifiers.HasFlag(HotkeyModifiers.Ctrl)) parts.Add("Ctrl");
+        if (modifiers.HasFlag(HotkeyModifiers.Alt)) parts.Add("Alt");
+        if (modifiers.HasFlag(HotkeyModifiers.Shift)) parts.Add("Shift");
+        if (modifiers.HasFlag(HotkeyModifiers.Win)) parts.Add("Win");
+        return string.Join("+", parts);
+    }
+
     public static bool TryParse(string? text, out Hotkey hotkey)
     {
         hotkey = default;
@@ -50,18 +81,9 @@ public readonly record struct Hotkey(HotkeyModifiers Modifiers, uint VirtualKey)
         foreach (var part in parts)
         {
             if (part.Length == 0) return false;
-            switch (part.ToLowerInvariant())
-            {
-                case "ctrl": case "control": modifiers |= HotkeyModifiers.Ctrl; continue;
-                case "alt": modifiers |= HotkeyModifiers.Alt; continue;
-                case "shift": modifiers |= HotkeyModifiers.Shift; continue;
-                case "win": case "super": case "meta": modifiers |= HotkeyModifiers.Win; continue;
-            }
-            if (key != 0) return false;
-            if (part.Length == 1 && char.IsAsciiLetterOrDigit(part[0])) key = char.ToUpperInvariant(part[0]);
-            else if (part.Length is 2 or 3 && (part[0] is 'F' or 'f') && uint.TryParse(part[1..], out var f) && f is >= 1 and <= 24) key = 0x70 + f - 1;
-            else if (NamedKeys.TryGetValue(part, out var named)) key = named;
-            else return false;
+            var modifier = ModifierNamed(part);
+            if (modifier != HotkeyModifiers.None) { modifiers |= modifier; continue; }
+            if (key != 0 || !TryParseKey(part, out key)) return false;
         }
         // A shortcut without a modifier would swallow ordinary typing everywhere.
         if (key == 0 || modifiers == HotkeyModifiers.None) return false;
@@ -71,12 +93,8 @@ public readonly record struct Hotkey(HotkeyModifiers Modifiers, uint VirtualKey)
 
     public override string ToString()
     {
-        var parts = new List<string>();
-        if (Modifiers.HasFlag(HotkeyModifiers.Ctrl)) parts.Add("Ctrl");
-        if (Modifiers.HasFlag(HotkeyModifiers.Alt)) parts.Add("Alt");
-        if (Modifiers.HasFlag(HotkeyModifiers.Shift)) parts.Add("Shift");
-        if (Modifiers.HasFlag(HotkeyModifiers.Win)) parts.Add("Win");
-        parts.Add(KeyName(VirtualKey) ?? $"0x{VirtualKey:X2}");
-        return string.Join("+", parts);
+        var modifiers = ModifierText(Modifiers);
+        var key = KeyName(VirtualKey) ?? $"0x{VirtualKey:X2}";
+        return modifiers.Length > 0 ? modifiers + "+" + key : key;
     }
 }

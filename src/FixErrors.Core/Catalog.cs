@@ -160,7 +160,8 @@ public static class Catalog
         (HotkeyReview, "Review before applying (selection optional)", "Alt+Shift+R"),
         (HotkeyActionMenu, "AI Text Tools menu at the cursor", "Alt+Shift+M"),
         (HotkeyTranslit, "Fix keyboard layout (UA↔EN)", "Alt+Shift+L"),
-        (HotkeyVoice, "Voice input: start, and again to finish (beta)", "Alt+Shift+V"),
+        // Not a registered shortcut: a key combination or mouse button watched by input hooks (VoiceTrigger).
+        (HotkeyVoice, "Voice input: hold to talk, or click to start and again to finish (beta)", "Alt+Shift+V"),
         (HotkeyToggleWindow, "Show or hide the app window", ""),
     ];
 }

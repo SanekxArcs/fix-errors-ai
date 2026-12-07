@@ -139,6 +139,11 @@ public sealed class Settings
     // Dictation with the voice shortcut.
     public bool VoiceEnabled { get; set; }
     public bool VoiceFixGrammar { get; set; } = true;
+    /// <summary>Keep the microphone open while voice input is on, so the half second before the trigger is kept.</summary>
+    public bool VoiceKeepMicReady { get; set; }
+    public bool VoiceEscCancels { get; set; } = true;
+    public bool VoiceBeep { get; set; }
+    public bool VoiceTrailingSpace { get; set; }
 
     public const int MinToastTextSize = 11, MaxToastTextSize = 24, MinToastSeconds = 1, MaxToastSeconds = 15;
 
