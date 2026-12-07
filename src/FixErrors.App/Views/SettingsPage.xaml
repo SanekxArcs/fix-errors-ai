@@ -171,10 +171,43 @@
                 </StackPanel>
                 <Border Style="{StaticResource Card}">
                     <StackPanel Spacing="12">
-                        <ToggleSwitch x:Name="VoiceSwitch" Header="Turn on the voice shortcut" Toggled="Voice_Toggled" />
+                        <ToggleSwitch x:Name="VoiceSwitch" Header="Turn on voice input" Toggled="Voice_Toggled" />
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Trigger" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border BorderThickness="1" CornerRadius="4" Padding="10,5" VerticalAlignment="Center"
+                                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                        Background="{ThemeResource ControlFillColorDefaultBrush}">
+                                    <TextBlock x:Name="VoiceTriggerText" FontFamily="Cascadia Mono, Consolas" TextTrimming="CharacterEllipsis" />
+                                </Border>
+                                <Button x:Name="LearnTriggerButton" Grid.Column="1" Content="Change…" Click="LearnTrigger_Click" />
+                                <Button x:Name="ResetTriggerButton" Grid.Column="2" Content="Reset" Click="ResetTrigger_Click" />
+                            </Grid>
+                            <TextBlock x:Name="VoiceLearnStatus" Style="{StaticResource Muted}" TextWrapping="Wrap" Visibility="Collapsed" />
+                            <TextBlock x:Name="VoiceTriggerWarning" Visibility="Collapsed" TextWrapping="Wrap"
+                                       Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                       Style="{StaticResource CaptionTextBlockStyle}" />
+                            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap"
+                                       Text="A key combination, or the middle or a side mouse button (X1 is usually Back, X2 Forward), with Ctrl, Alt, Shift or Win if you like. The trigger only starts voice input; apps in the list below never see it." />
+                        </StackPanel>
+
                         <ToggleSwitch x:Name="VoiceFixSwitch" Header="Fix grammar and punctuation" Toggled="Voice_Toggled" />
                         <TextBlock Style="{StaticResource Muted}" Margin="0,-8,0,0" TextWrapping="Wrap"
                                    Text="Also leaves out filler words and false starts. Off: written down word for word." />
+                        <ToggleSwitch x:Name="VoiceReadySwitch" Header="Keep the microphone ready" Toggled="Voice_Toggled" />
+                        <TextBlock Style="{StaticResource Muted}" Margin="0,-8,0,0" TextWrapping="Wrap"
+                                   Text="Keeps the half second before you press the trigger, so a word started with the press is not cut. The microphone stays open while voice input is on (Windows shows that it is in use); nothing is kept longer than half a second or sent until you press the trigger." />
+                        <ToggleSwitch x:Name="VoiceEscSwitch" Header="Esc cancels a recording" Toggled="Voice_Toggled" />
+                        <ToggleSwitch x:Name="VoiceBeepSwitch" Header="Beep when a recording starts and stops" Toggled="Voice_Toggled" />
+                        <ToggleSwitch x:Name="VoiceSpaceSwitch" Header="Add a space after the text" Toggled="Voice_Toggled" />
+                        <TextBlock Style="{StaticResource Muted}" Margin="0,-8,0,0" TextWrapping="Wrap"
+                                   Text="Handy when you dictate several sentences one after another." />
                         <TextBlock x:Name="VoiceNote" Style="{StaticResource Muted}" TextWrapping="Wrap" />
                         <TextBlock x:Name="VoiceKeyWarning" Visibility="Collapsed" TextWrapping="Wrap"
                                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"

@@ -22,6 +22,7 @@ internal sealed partial class SettingsPage : UserControl, IRefreshable
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); Save(); };
         Unloaded += (_, _) => { if (_saveTimer.IsEnabled) { _saveTimer.Stop(); Save(); } };
         App.HotkeysApplied += UpdateHotkeyWarnings;
+        _hotkeyWarnings[Catalog.HotkeyVoice] = VoiceTriggerWarning;
 
         ProviderBox.Items.Add(Ui.Item("Google Gemini", "gemini"));
         ProviderBox.Items.Add(Ui.Item("LM Studio (Local)", "lmstudio"));
@@ -44,6 +45,7 @@ internal sealed partial class SettingsPage : UserControl, IRefreshable
         BuildActionHotkeys();
         RenderApps();
         UpdateLook();
+        UpdateVoice();
         RenderLimits();
         UpdateHotkeyWarnings();
     }
@@ -77,6 +79,7 @@ internal sealed partial class SettingsPage : UserControl, IRefreshable
         TimeoutBox.Value = S.RequestTimeoutSeconds;
         UpdateAutoSelectLabel();
         LoadLook();
+        LoadVoice();
         _loading = false;
         ApplyProviderUi();
         PopulateLimitModels();
@@ -219,7 +222,9 @@ internal sealed partial class SettingsPage : UserControl, IRefreshable
 
     private void BuildHotkeys()
     {
-        foreach (var hotkey in Catalog.Hotkeys) HotkeyList.Children.Add(HotkeyRow(hotkey.Id, hotkey.Label));
+        // The voice trigger has its own row under Voice input: it can be a mouse button too.
+        foreach (var hotkey in Catalog.Hotkeys.Where(hotkey => hotkey.Id != Catalog.HotkeyVoice))
+            HotkeyList.Children.Add(HotkeyRow(hotkey.Id, hotkey.Label));
         BuildActionHotkeys();
     }
 
@@ -255,7 +260,6 @@ internal sealed partial class SettingsPage : UserControl, IRefreshable
             App.Store.SaveSettings();
             App.Main?.FlashSaved();
             if (id == Catalog.HotkeyFixGrammar) UpdateAutoSelectLabel();
-            if (id == Catalog.HotkeyVoice) UpdateLook();
         });
         Grid.SetColumn(box, 1);
         grid.Children.Add(box);

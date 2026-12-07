@@ -61,6 +61,43 @@ internal sealed partial class ToastWindow : Window
         AppWindow.Hide();
     }
 
+    // ── Voice recording ─────────────────────────────────────────────────────
+
+    private const int WaveBars = 32;
+    private readonly float[] _levels = new float[WaveBars];
+
+    /// <summary>
+    /// Shows or hides the level wave and timer of a voice recording. While voice states are
+    /// shown the window is left out of screenshots and screen sharing, like a dictation pill.
+    /// </summary>
+    public void SetVoice(bool recording, bool private_)
+    {
+        Win32.SetWindowDisplayAffinity(_hwnd, private_ ? Win32.WDA_EXCLUDEFROMCAPTURE : Win32.WDA_NONE);
+        VoicePanel.Visibility = recording ? Visibility.Visible : Visibility.Collapsed;
+        if (!recording) return;
+        if (Wave.Children.Count == 0)
+        {
+            for (var i = 0; i < WaveBars; i++)
+                Wave.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Width = 3, Height = 2, RadiusX = 1.5, RadiusY = 1.5, VerticalAlignment = VerticalAlignment.Center });
+        }
+        Array.Clear(_levels);
+        var brush = Icon.Foreground;
+        foreach (var bar in Wave.Children.OfType<Microsoft.UI.Xaml.Shapes.Rectangle>()) { bar.Height = 2; bar.Fill = brush; }
+        Clock.Text = "0:00";
+        Clock.Foreground = Message.Foreground;
+    }
+
+    /// <summary>Adds the newest loudness (0 to 1) on the right of the wave and updates the timer.</summary>
+    public void PushLevel(float level, TimeSpan elapsed)
+    {
+        if (VoicePanel.Visibility != Visibility.Visible) return;
+        Array.Copy(_levels, 1, _levels, 0, WaveBars - 1);
+        _levels[^1] = Math.Clamp(level, 0, 1);
+        for (var i = 0; i < WaveBars && i < Wave.Children.Count; i++)
+            ((FrameworkElement)Wave.Children[i]).Height = 2 + _levels[i] * 22;
+        Clock.Text = $"{(int)elapsed.TotalMinutes}:{elapsed.Seconds:00}";
+    }
+
     /// <param name="durationMs">
     /// How long to stay; 0 keeps the toast until it is replaced or dismissed. Other
     /// values are a minimum for errors (they take longer to read) and are replaced
@@ -69,6 +106,9 @@ internal sealed partial class ToastWindow : Window
     public void Show(ToastKind kind, string message, int durationMs, params ToastButton[] buttons)
     {
         _timer.Stop();
+        // Voice states turn these back on after showing (SetVoice).
+        VoicePanel.Visibility = Visibility.Collapsed;
+        Win32.SetWindowDisplayAffinity(_hwnd, Win32.WDA_NONE);
         var settings = App.Store.Settings;
         _anchor = Win32.GetForegroundWindow();
         Win32.GetCursorPos(out _cursor);

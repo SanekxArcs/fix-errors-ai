@@ -199,7 +199,7 @@ internal static class Ui
         var committed = value;
         // While the field has focus the app's own hotkeys are off; otherwise pressing
         // an existing shortcut would run its action instead of being recorded.
-        box.GotFocus += (_, _) => App.Host.SuspendHotkeys();
+        box.GotFocus += (_, _) => App.SuspendShortcuts();
         box.LostFocus += (_, _) => { box.Text = committed; App.ApplyHotkeys(); };
         box.PreviewKeyDown += (_, e) =>
         {

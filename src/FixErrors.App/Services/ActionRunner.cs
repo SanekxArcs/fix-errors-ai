@@ -14,7 +14,7 @@ internal sealed record TextRun(string Text, TokenUsage? Tokens, long ResponseTim
 /// ask the AI, paste the answer back, record the edit and report what happened.
 /// The desktop counterpart of the extension's background worker.
 /// </summary>
-internal sealed class ActionRunner(AppStore store, AiService ai, HostWindow host)
+internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWindow host)
 {
     private const int RetryWindowMs = 15000;
 
@@ -32,15 +32,12 @@ internal sealed class ActionRunner(AppStore store, AiService ai, HostWindow host
     private ToastWindow? _toast;
     private ReviewWindow? _review;
     private ReplyAssistWindow? _replyAssist;
-    private readonly VoiceRecorder _recorder = new();
-    private readonly DispatcherTimer _recordingLimit = new() { Interval = TimeSpan.FromSeconds(VoiceRecorder.MaxSeconds) };
-    private IntPtr _voiceTarget;
 
     private ToastWindow Toast => _toast ??= new ToastWindow();
 
     public void CancelActive()
     {
-        if (_recorder.IsRecording) { _ = DiscardRecordingAsync(); return; }
+        if (CancelRecording()) return;
         _job?.Cancel.Cancel();
     }
 
@@ -71,9 +68,6 @@ internal sealed class ActionRunner(AppStore store, AiService ai, HostWindow host
                     break;
                 case Catalog.HotkeyReview:
                     OpenReview(await SelectionService.CaptureAsync(false), Catalog.FixGrammar);
-                    break;
-                case Catalog.HotkeyVoice:
-                    await ToggleVoiceAsync();
                     break;
                 case Catalog.HotkeyActionMenu:
                     await ShowActionMenuAsync();
@@ -183,115 +177,6 @@ internal sealed class ActionRunner(AppStore store, AiService ai, HostWindow host
         Ui.BringToFront(_replyAssist);
     }
 
-    // ── Voice input ─────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// The voice shortcut: the first press starts listening, the next one writes
-    /// down what was said and types it at the cursor. A press while it is being
-    /// written down cancels.
-    /// </summary>
-    public async Task ToggleVoiceAsync()
-    {
-        if (_recorder.IsRecording) { await FinishRecordingAsync(); return; }
-        if (_job is { Voice: true }) { CancelActive(); return; }
-        if (string.IsNullOrWhiteSpace(store.Settings.GeminiApiKey))
-        {
-            Toast.Show(ToastKind.Error, "Voice input uses Gemini. Add your Gemini API key in Settings.", 7000);
-            return;
-        }
-        _voiceTarget = Win32.GetForegroundWindow();
-        try
-        {
-            await _recorder.StartAsync();
-        }
-        catch (Exception error)
-        {
-            Toast.Show(ToastKind.Error, error.Message, 9000);
-            return;
-        }
-        host.SetCancelHotkey(true);
-        // Reaching the length limit ends the recording as if the shortcut was pressed again.
-        _recordingLimit.Tick -= RecordingLimitReached;
-        _recordingLimit.Tick += RecordingLimitReached;
-        _recordingLimit.Start();
-        var shortcut = store.Settings.GetHotkey(Catalog.HotkeyVoice);
-        Toast.Show(ToastKind.Recording, $"Listening… press {(shortcut.Length > 0 ? shortcut : "Done")} when you are done.", 0,
-            new ToastButton("Cancel", CancelActive),
-            new ToastButton("Done", () => _ = FinishRecordingAsync(), Accent: true));
-    }
-
-    private void RecordingLimitReached(object? sender, object e) => _ = FinishRecordingAsync();
-
-    private async Task DiscardRecordingAsync()
-    {
-        _recordingLimit.Stop();
-        await _recorder.DiscardAsync();
-        host.SetCancelHotkey(false);
-        Toast.Show(ToastKind.Info, "Recording discarded.", 2500);
-    }
-
-    private async Task FinishRecordingAsync()
-    {
-        if (!_recorder.IsRecording) return;
-        _recordingLimit.Stop();
-        byte[]? wav;
-        try
-        {
-            wav = await _recorder.StopAsync();
-        }
-        catch (Exception error)
-        {
-            host.SetCancelHotkey(false);
-            Toast.Show(ToastKind.Error, $"The recording failed: {error.Message}", 7000);
-            return;
-        }
-        if (wav == null)
-        {
-            host.SetCancelHotkey(false);
-            Toast.Show(ToastKind.Info, "That was too short to hear anything.", 3000);
-            return;
-        }
-
-        if (_job != null) { _job.Superseded = true; _job.Cancel.Cancel(); }
-        var job = new Job { Voice = true };
-        _job = job;
-        host.SetCancelHotkey(true);
-        try
-        {
-            Toast.Show(ToastKind.Working, $"Writing it down…  ({Catalog.CancelHotkey} cancels)", 0, new ToastButton("Cancel", CancelActive));
-            var watch = Stopwatch.StartNew();
-            var result = await ai.TranscribeAsync(wav, store.Settings.VoiceFixGrammar, job.Cancel.Token);
-            job.Cancel.Token.ThrowIfCancellationRequested();
-            var spoken = result.Text.Trim();
-            if (spoken.Length == 0)
-            {
-                Toast.Show(ToastKind.Info, "No speech was heard. Nothing was typed.", 4000);
-                return;
-            }
-            var applyError = await SelectionService.PasteAsync(_voiceTarget, spoken);
-            // Dictation has no "before" text.
-            Record("", spoken, Catalog.Voice, new TextRun(spoken, result.Tokens, watch.ElapsedMilliseconds), applyError == null, applyError);
-            ShowOutcome(applyError, spoken, "Typed what you said.");
-        }
-        catch (OperationCanceledException)
-        {
-            if (!job.Superseded) Toast.Show(ToastKind.Info, "Cancelled. Nothing was typed.", 3000);
-        }
-        catch (Exception error)
-        {
-            if (!job.Superseded) Toast.Show(ToastKind.Error, "Error: " + error.Message, 8000);
-        }
-        finally
-        {
-            if (ReferenceEquals(_job, job))
-            {
-                _job = null;
-                host.SetCancelHotkey(false);
-            }
-            job.Cancel.Dispose();
-        }
-    }
-
     /// <summary>Shows the sample message from Settings, so its look can be judged in place.</summary>
     public void ShowSampleMessage() => Toast.Show(ToastKind.Success, "Done! 2 fixes: teh → the, recieve → receive", 3000);
 
@@ -340,9 +225,9 @@ internal sealed class ActionRunner(AppStore store, AiService ai, HostWindow host
         {
             var converted = Translit.Convert(original);
             if (converted == original) { Toast.Show(ToastKind.Error, "No layout change detected.", 5000); return; }
-            var translitError = await SelectionService.PasteAsync(captured.Target, converted);
-            Record(original, converted, action, new TextRun(converted, null, 0), translitError == null, translitError);
-            ShowOutcome(translitError, converted, "Layout fixed!");
+            var translitPaste = await SelectionService.PasteAsync(captured.Target, converted);
+            Record(original, converted, action, new TextRun(converted, null, 0), translitPaste.Applied, translitPaste.Error);
+            ShowOutcome(translitPaste, converted, "Layout fixed!");
             return;
         }
 
@@ -373,11 +258,11 @@ internal sealed class ActionRunner(AppStore store, AiService ai, HostWindow host
             // Models answer with bare "\n"; classic Windows editors need the line endings they had.
             if (original.Contains("\r\n")) fixedText = fixedText.ReplaceLineEndings("\r\n");
 
-            var applyError = await SelectionService.PasteAsync(captured.Target, fixedText);
-            Record(original, fixedText, action, run, applyError == null, applyError);
+            var paste = await SelectionService.PasteAsync(captured.Target, fixedText);
+            Record(original, fixedText, action, run, paste.Applied, paste.Error);
 
             // After a grammar fix the toast names what was wrong, e.g. "teh → the".
-            ShowOutcome(applyError, fixedText, action == Catalog.FixGrammar ? Learning.FixSummaryMessage(original, fixedText) : "Done!");
+            ShowOutcome(paste, fixedText, action == Catalog.FixGrammar ? Learning.FixSummaryMessage(original, fixedText) : "Done!");
         }
         catch (OperationCanceledException)
         {
@@ -410,20 +295,27 @@ internal sealed class ActionRunner(AppStore store, AiService ai, HostWindow host
     }
 
     // Say why a result was not applied; the Copy button keeps the result usable.
-    private void ShowOutcome(string? applyError, string fixedText, string successMessage)
+    private void ShowOutcome(PasteOutcome paste, string fixedText, string successMessage)
     {
-        if (applyError == null)
+        switch (paste.Status)
         {
-            // A message that lists corrections needs longer on screen than a bare "Done!".
-            Toast.Show(ToastKind.Success, successMessage, successMessage.Length > 24 ? 7000 : 3000);
-            return;
+            case PasteStatus.Pasted:
+                // A message that lists corrections needs longer on screen than a bare "Done!".
+                Toast.Show(ToastKind.Success, successMessage, successMessage.Length > 24 ? 7000 : 3000);
+                return;
+            case PasteStatus.OnClipboard:
+                // Nothing read the pasted text, so it was left on the clipboard for the user.
+                Toast.Show(ToastKind.Info, "Text is on the clipboard, press Ctrl+V. The result is saved in History.", 9000);
+                return;
+            default:
+                Toast.Show(ToastKind.Error, $"Not applied: {paste.Error} The result is saved in History.", 12000,
+                    new ToastButton("Copy result", () =>
+                    {
+                        Ui.Copy(fixedText);
+                        Toast.Show(ToastKind.Success, "Copied. Paste it where you need it.", 3000);
+                    }, Accent: true));
+                return;
         }
-        Toast.Show(ToastKind.Error, $"Not applied: {applyError} The result is saved in History.", 12000,
-            new ToastButton("Copy result", () =>
-            {
-                Ui.Copy(fixedText);
-                Toast.Show(ToastKind.Success, "Copied. Paste it where you need it.", 3000);
-            }, Accent: true));
     }
 
     private void PickRetryModel()
@@ -451,8 +343,8 @@ internal sealed class ActionRunner(AppStore store, AiService ai, HostWindow host
 
     public void Shutdown()
     {
-        _recordingLimit.Stop();
-        _ = _recorder.DiscardAsync();
+        ShutdownVoice();
+        SelectionService.Shutdown();
         _job?.Cancel.Cancel();
         _review?.Close();
         _replyAssist?.Close();

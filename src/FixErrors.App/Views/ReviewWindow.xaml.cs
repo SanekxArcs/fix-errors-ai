@@ -132,7 +132,7 @@ internal sealed partial class ReviewWindow : Window
             var pasted = AiService.MatchEdgeWhitespace(_captured.Text, text).ReplaceLineEndings("\r\n");
             AppWindow.Hide();
             applyError = await SelectionService.FocusAsync(_captured.Target)
-                ? await SelectionService.PasteAsync(_captured.Target, pasted, keepOnClipboard: true)
+                ? (await SelectionService.PasteAsync(_captured.Target, pasted, keepOnClipboard: true)).Error
                 : "the window you started in is no longer available.";
         }
         if (!_canReplace || applyError != null) Ui.Copy(text.ReplaceLineEndings("\r\n"));

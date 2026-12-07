@@ -22,6 +22,16 @@
                 <TextBlock x:Name="Message" Grid.Column="1" TextWrapping="Wrap" VerticalAlignment="Center"
                            IsTextSelectionEnabled="False" />
             </Grid>
+            <!-- Voice recording: a live level wave and the time so far. -->
+            <Grid x:Name="VoicePanel" ColumnSpacing="10" Visibility="Collapsed" Height="26">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel x:Name="Wave" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" HorizontalAlignment="Left" />
+                <TextBlock x:Name="Clock" Grid.Column="1" Text="0:00" VerticalAlignment="Center" MinWidth="36" TextAlignment="Right"
+                           FontFamily="Cascadia Mono, Consolas" />
+            </Grid>
             <StackPanel x:Name="Buttons" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Visibility="Collapsed" />
         </StackPanel>
     </Border>

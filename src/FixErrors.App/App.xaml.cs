@@ -18,6 +18,8 @@ public partial class App : Application
     internal static AiService Ai { get; private set; } = null!;
     internal static ActionRunner Runner { get; private set; } = null!;
     internal static HostWindow Host { get; private set; } = null!;
+    /// <summary>Watches the voice trigger (a key combination or mouse button) with low-level hooks.</summary>
+    internal static InputHook VoiceHook { get; private set; } = null!;
     internal static MainWindow? Main { get; private set; }
     internal static bool Quitting { get; private set; }
 
@@ -74,6 +76,7 @@ public partial class App : Application
         Win32.AllowDarkMenus();
         Ai = new AiService(Store, new ModelLimiter(Store));
         Host = new HostWindow(DispatcherQueue.GetForCurrentThread());
+        VoiceHook = new InputHook(DispatcherQueue.GetForCurrentThread());
         Runner = new ActionRunner(Store, Ai, Host);
 
         Host.HotkeyPressed += id =>
@@ -83,6 +86,7 @@ public partial class App : Application
         };
         Host.ForegroundChanged += ApplyAppBlock;
         Host.CancelPressed += Runner.CancelActive;
+        VoiceHook.Edge += Runner.OnVoiceTrigger;
         Host.TrayClicked += ToggleMainWindow;
         Host.ShowRequested += ShowMainWindow;
         Host.TrayMenuRequested += ShowTrayMenu;
@@ -101,6 +105,7 @@ public partial class App : Application
         var path = Environment.ProcessPath;
         Quitting = true;
         Runner.Shutdown();
+        VoiceHook.Dispose();
         Host.Dispose();
         // The new instance must not find this one still holding the single-instance lock.
         try { _singleInstance?.ReleaseMutex(); } catch (Exception) { }
@@ -147,6 +152,7 @@ public partial class App : Application
     {
         Quitting = true;
         Runner.Shutdown();
+        VoiceHook.Dispose();
         Host.Dispose();
         Main?.Close();
         Current.Exit();
@@ -157,24 +163,61 @@ public partial class App : Application
     {
         var settings = Store.Settings;
         var hotkeys = Catalog.Hotkeys
-            // The voice shortcut exists only while voice input is turned on.
-            .Where(hotkey => hotkey.Id != Catalog.HotkeyVoice || settings.VoiceEnabled)
+            // The voice trigger is not a registered shortcut: the input hooks watch it.
+            .Where(hotkey => hotkey.Id != Catalog.HotkeyVoice)
             .Select(hotkey => (hotkey.Id, settings.GetHotkey(hotkey.Id))).ToList();
         foreach (var action in settings.ActionList())
         {
             var id = Catalog.ActionHotkeyPrefix + action.Id;
             hotkeys.Add((id, settings.GetHotkey(id)));
         }
-        HotkeyProblems = Host.ApplyHotkeys(hotkeys);
+        var problems = Host.ApplyHotkeys(hotkeys);
+        var trigger = VoiceTriggerFor(hotkeys, problems);
+        VoiceHook.SetTrigger(trigger, settings.VoiceEscCancels);
+        Runner.ApplyVoiceSettings(trigger != null);
+        HotkeyProblems = problems;
         ApplyAppBlock();
         HotkeysApplied?.Invoke();
+    }
+
+    /// <summary>The voice trigger to watch, or null while voice input is off or the trigger cannot be used (noted in <paramref name="problems"/>).</summary>
+    private static VoiceTrigger? VoiceTriggerFor(List<(string Id, string Accelerator)> hotkeys, Dictionary<string, HotkeyStatus> problems)
+    {
+        var settings = Store.Settings;
+        var text = settings.GetHotkey(Catalog.HotkeyVoice);
+        if (!settings.VoiceEnabled || text.Length == 0) return null;
+        if (!VoiceTrigger.TryParse(text, out var trigger))
+        {
+            problems[Catalog.HotkeyVoice] = HotkeyStatus.Invalid;
+            return null;
+        }
+        // The same keys as another shortcut: that shortcut keeps them.
+        var others = hotkeys.Select(hotkey => hotkey.Accelerator).Append(Catalog.CancelHotkey);
+        if (others.Any(other => Hotkey.TryParse(other, out var hotkey) && trigger.SameAs(hotkey)))
+        {
+            problems[Catalog.HotkeyVoice] = HotkeyStatus.Duplicate;
+            return null;
+        }
+        return trigger;
+    }
+
+    /// <summary>While a shortcut field has the focus, every shortcut and the voice trigger reach it as plain keys.</summary>
+    internal static void SuspendShortcuts()
+    {
+        Host.SuspendHotkeys();
+        VoiceHook.Suspend();
     }
 
     private static bool InDisabledApp() =>
         Store.Settings.DisabledApps.Count > 0 && Store.Settings.IsAppDisabled(Win32.ProcessName(Win32.GetForegroundWindow()));
 
     /// <summary>Gives the shortcuts up while a program from Settings → "Apps where it stays off" is in front.</summary>
-    internal static void ApplyAppBlock() => Host.SetBlocked(InDisabledApp());
+    internal static void ApplyAppBlock()
+    {
+        var blocked = InDisabledApp();
+        Host.SetBlocked(blocked);
+        VoiceHook.SetBlocked(blocked);
+    }
 
     /// <summary>Adds or removes the app from the current user's startup programs.</summary>
     internal static bool ApplyAutoStart(bool enabled)

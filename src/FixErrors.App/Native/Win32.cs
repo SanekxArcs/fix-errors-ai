@@ -4,6 +4,33 @@ namespace FixErrorsAI.Native;
 
 internal delegate IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 internal delegate void WinEventProc(IntPtr hook, uint eventType, IntPtr hWnd, int idObject, int idChild, uint thread, uint time);
+internal delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct MSG
+{
+    public IntPtr hwnd;
+    public uint message;
+    public IntPtr wParam, lParam;
+    public uint time;
+    public POINT pt;
+    public uint lPrivate;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct KBDLLHOOKSTRUCT
+{
+    public uint vkCode, scanCode, flags, time;
+    public IntPtr dwExtraInfo;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct MSLLHOOKSTRUCT
+{
+    public POINT pt;
+    public uint mouseData, flags, time;
+    public IntPtr dwExtraInfo;
+}
 
 [StructLayout(LayoutKind.Sequential)]
 internal struct POINT { public int X, Y; }
@@ -200,6 +227,36 @@ internal static class Win32
         return (info.rcWork, scale);
     }
 
+    // ── Low-level input hooks, message loops ────────────────────────────────
+
+    public const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14;
+    public const uint WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105, WM_QUIT = 0x0012;
+    public const uint WM_MBUTTONDOWN = 0x0207, WM_MBUTTONUP = 0x0208, WM_XBUTTONDOWN = 0x020B, WM_XBUTTONUP = 0x020C;
+    public const uint LLKHF_INJECTED = 0x10, LLMHF_INJECTED = 0x1;
+    public static readonly IntPtr HWND_MESSAGE = new(-3);
+
+    [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr SetWindowsHookExW(int idHook, HookProc proc, IntPtr module, uint threadId);
+    [DllImport("user32.dll")] public static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")] public static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern int GetMessageW(out MSG msg, IntPtr hWnd, uint min, uint max);
+    [DllImport("user32.dll")] public static extern bool PeekMessageW(out MSG msg, IntPtr hWnd, uint min, uint max, uint remove);
+    [DllImport("user32.dll")] public static extern IntPtr DispatchMessageW(ref MSG msg);
+    [DllImport("user32.dll")] public static extern bool PostThreadMessageW(uint threadId, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+
+    // ── Clipboard ownership (delayed rendering) ─────────────────────────────
+
+    public const uint WM_RENDERFORMAT = 0x0305, WM_RENDERALLFORMATS = 0x0306, WM_DESTROYCLIPBOARD = 0x0307;
+    [DllImport("user32.dll")] public static extern IntPtr GetClipboardOwner();
+    [DllImport("user32.dll")] public static extern uint EnumClipboardFormats(uint format);
+    [DllImport("kernel32.dll")] public static extern UIntPtr GlobalSize(IntPtr handle);
+
+    // ── Recording indicator ─────────────────────────────────────────────────
+
+    public const uint WDA_NONE = 0, WDA_EXCLUDEFROMCAPTURE = 0x11;
+    [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
+    [DllImport("kernel32.dll")] public static extern bool Beep(uint frequency, uint durationMs);
+
     public const uint EVENT_SYSTEM_FOREGROUND = 0x0003, EVENT_SYSTEM_MINIMIZEEND = 0x0017;
 
     [DllImport("user32.dll")]
@@ -237,14 +294,99 @@ internal static class ClipboardText
         Win32.RegisterClipboardFormatW("CanUploadToCloudClipboard")
     ];
 
-    private static bool Open()
+    // Above this, the clipboard is not saved (and so not put back) around a paste.
+    private const long MaxSnapshotBytes = 64L << 20;
+
+    /// <param name="owner">Becomes the clipboard owner on EmptyClipboard; needed for delayed rendering.</param>
+    public static bool Open(IntPtr owner = default)
     {
         for (var attempt = 0; attempt < 12; attempt++)
         {
-            if (Win32.OpenClipboard(IntPtr.Zero)) return true;
+            if (Win32.OpenClipboard(owner)) return true;
             Thread.Sleep(15);
         }
         return false;
+    }
+
+    /// <summary>Marks the open clipboard's contents to be kept out of the clipboard history (Win+V), cloud sync and monitors.</summary>
+    public static void MarkPrivate()
+    {
+        foreach (var format in PrivacyFormats)
+        {
+            var flag = Allocate(new byte[4]);
+            if (flag != IntPtr.Zero && Win32.SetClipboardData(format, flag) == IntPtr.Zero) Win32.GlobalFree(flag);
+        }
+    }
+
+    /// <summary>Hands text to the open clipboard (or to a delayed-rendering request).</summary>
+    public static bool PutText(string text)
+    {
+        var handle = Allocate(System.Text.Encoding.Unicode.GetBytes(text + "\0"));
+        if (handle == IntPtr.Zero) return false;
+        if (Win32.SetClipboardData(Win32.CF_UNICODETEXT, handle) != IntPtr.Zero) return true;
+        Win32.GlobalFree(handle);
+        return false;
+    }
+
+    // Formats whose data is plain movable memory. GDI handles (bitmaps, palettes,
+    // metafiles), owner-drawn and private formats cannot be copied byte for byte;
+    // Windows rebuilds a bitmap from its DIB anyway.
+    private static bool IsMemoryFormat(uint format) => format switch
+    {
+        2 or 3 or 9 or 14 => false,
+        >= 0x80 and <= 0x8E => false,
+        >= 0x200 and <= 0x3FF => false,
+        _ => true
+    };
+
+    /// <summary>Everything on the clipboard that can be put back later: text, files, pictures, rich text. Null when it cannot be read.</summary>
+    public static List<(uint Format, byte[] Data)>? Snapshot()
+    {
+        if (!Open()) return null;
+        try
+        {
+            var items = new List<(uint, byte[])>();
+            long total = 0;
+            for (var format = Win32.EnumClipboardFormats(0); format != 0; format = Win32.EnumClipboardFormats(format))
+            {
+                if (!IsMemoryFormat(format)) continue;
+                var handle = Win32.GetClipboardData(format);
+                if (handle == IntPtr.Zero) continue;
+                var size = (long)(ulong)Win32.GlobalSize(handle);
+                if (size <= 0) continue;
+                total += size;
+                if (total > MaxSnapshotBytes) return null;
+                var pointer = Win32.GlobalLock(handle);
+                if (pointer == IntPtr.Zero) continue;
+                try
+                {
+                    var data = new byte[size];
+                    Marshal.Copy(pointer, data, 0, (int)size);
+                    items.Add((format, data));
+                }
+                finally { Win32.GlobalUnlock(handle); }
+            }
+            return items;
+        }
+        finally { Win32.CloseClipboard(); }
+    }
+
+    /// <summary>Puts a snapshot back, kept out of the clipboard history so it is not listed twice.</summary>
+    public static bool Restore(List<(uint Format, byte[] Data)> items)
+    {
+        if (!Open()) return false;
+        try
+        {
+            Win32.EmptyClipboard();
+            foreach (var (format, data) in items)
+            {
+                var handle = Allocate(data);
+                if (handle != IntPtr.Zero && Win32.SetClipboardData(format, handle) == IntPtr.Zero) Win32.GlobalFree(handle);
+            }
+            if (items.Count > 0) MarkPrivate();
+            return true;
+        }
+        finally { Win32.CloseClipboard(); }
     }
 
     public static string? Get()
@@ -279,21 +421,8 @@ internal static class ClipboardText
         try
         {
             Win32.EmptyClipboard();
-            var handle = Allocate(System.Text.Encoding.Unicode.GetBytes(text + "\0"));
-            if (handle == IntPtr.Zero) return false;
-            if (Win32.SetClipboardData(Win32.CF_UNICODETEXT, handle) == IntPtr.Zero)
-            {
-                Win32.GlobalFree(handle);
-                return false;
-            }
-            if (transient)
-            {
-                foreach (var format in PrivacyFormats)
-                {
-                    var flag = Allocate(new byte[4]);
-                    if (flag != IntPtr.Zero && Win32.SetClipboardData(format, flag) == IntPtr.Zero) Win32.GlobalFree(flag);
-                }
-            }
+            if (!PutText(text)) return false;
+            if (transient) MarkPrivate();
             return true;
         }
         finally { Win32.CloseClipboard(); }

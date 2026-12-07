@@ -7,8 +7,7 @@ using Microsoft.UI.Xaml.Media;
 
 namespace FixErrorsAI.Views;
 
-// The parts of the Settings page about looks and voice: theme, result message,
-// and the voice input switches.
+// The parts of the Settings page about looks: theme and the result message.
 internal sealed partial class SettingsPage
 {
     private static readonly string[] Swatches = ["#181F2A", "#000000", "#FFFFFF", "#1B7A4E", "#3355C8", "#5B43E6", "#B3261E", "#FFCA68"];
@@ -69,8 +68,6 @@ internal sealed partial class SettingsPage
         ToastTextColorBox.Text = S.ToastTextColor;
         ToastTextSizeSlider.Value = Math.Clamp(S.ToastTextSize, Settings.MinToastTextSize, Settings.MaxToastTextSize);
         ToastSecondsSlider.Value = Math.Clamp(S.ToastSeconds, Settings.MinToastSeconds, Settings.MaxToastSeconds);
-        VoiceSwitch.IsOn = S.VoiceEnabled;
-        VoiceFixSwitch.IsOn = S.VoiceFixGrammar;
         UpdateLook();
     }
 
@@ -94,14 +91,6 @@ internal sealed partial class SettingsPage
             MessagePreviewText.Foreground = Ui.Brush("TextFillColorPrimaryBrush");
             MessagePreviewIcon.Foreground = Ui.Brush("SystemFillColorSuccessBrush");
         }
-
-        var shortcut = S.GetHotkey(Catalog.HotkeyVoice);
-        var model = string.IsNullOrEmpty(S.GeminiModel) ? Catalog.DefaultGeminiModel : S.GeminiModel;
-        VoiceNote.Text = $"Press {(shortcut.Length > 0 ? shortcut : "the voice shortcut (set one below)")} and speak, then press it again. " +
-                         $"The recording is sent to Gemini ({model}) with your API key, written down and typed at the cursor. " +
-                         $"Up to {VoiceRecorder.MaxSeconds / 60} minutes at a time. It is kept in memory only and never saved. " +
-                         $"{Catalog.CancelHotkey} cancels.";
-        VoiceKeyWarning.Visibility = S.VoiceEnabled && string.IsNullOrWhiteSpace(S.GeminiApiKey) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SaveLook()
@@ -146,14 +135,4 @@ internal sealed partial class SettingsPage
     }
 
     private void ShowMessage_Click(object sender, RoutedEventArgs e) => App.Runner.ShowSampleMessage();
-
-    private void Voice_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (_loading) return;
-        S.VoiceEnabled = VoiceSwitch.IsOn;
-        S.VoiceFixGrammar = VoiceFixSwitch.IsOn;
-        SaveLook();
-        // The voice shortcut is registered only while voice input is on.
-        App.ApplyHotkeys();
-    }
 }

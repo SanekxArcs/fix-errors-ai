@@ -83,7 +83,7 @@ internal static class SelectionService
     {
         var target = Win32.GetForegroundWindow();
         await ReleaseModifiersAsync();
-        var previous = ClipboardText.Get();
+        var previous = ClipboardText.Snapshot();
         var usedSelectAll = false;
         var text = await CopyAsync();
         if (string.IsNullOrEmpty(text) && autoSelectAll)
@@ -93,8 +93,8 @@ internal static class SelectionService
             text = await CopyAsync();
             usedSelectAll = true;
         }
-        // Put the user's own clipboard text back; the selection was only borrowed.
-        if (text != null && previous != null) ClipboardText.Set(previous, transient: true);
+        // Put the user's own clipboard back (pictures and files too); the selection was only borrowed.
+        if (text != null && previous is { Count: > 0 }) ClipboardText.Restore(previous);
         return new Captured(text ?? "", target, usedSelectAll);
     }
 
@@ -112,20 +112,67 @@ internal static class SelectionService
     }
 
     /// <summary>
-    /// Types the result over the selection by pasting it. Returns an error
-    /// instead of pasting into a different window than the one the text came from.
+    /// Types the result over the selection by pasting it. Fails instead of pasting
+    /// into a different window than the one the text came from.
+    ///
+    /// The text is offered on the clipboard by delayed rendering (see <see cref="ClipboardOwner"/>),
+    /// so the paste knows when the target read it and only then puts back everything the
+    /// clipboard held before. When nothing reads it in time (an app run as Administrator
+    /// ignores the keys, no text field has the focus), the text stays on the clipboard.
+    /// With <paramref name="keepOnClipboard"/> the text is copied normally and stays there.
     /// </summary>
-    public static async Task<string?> PasteAsync(IntPtr target, string text, bool keepOnClipboard = false)
+    public static async Task<PasteOutcome> PasteAsync(IntPtr target, string text, bool keepOnClipboard = false)
     {
-        if (target == IntPtr.Zero || !Win32.IsWindow(target)) return "the window you started in was closed.";
-        if (Win32.GetForegroundWindow() != target) return "the window you started in is no longer in front.";
+        if (target == IntPtr.Zero || !Win32.IsWindow(target)) return PasteOutcome.Fail("the window you started in was closed.");
+        if (Win32.GetForegroundWindow() != target) return PasteOutcome.Fail("the window you started in is no longer in front.");
+        // A push-to-talk trigger like Ctrl+Alt+D can still be held: Ctrl+V would arrive as Ctrl+Alt+V.
         await ReleaseModifiersAsync();
-        var previous = keepOnClipboard ? null : ClipboardText.Get();
-        if (!ClipboardText.Set(text, transient: !keepOnClipboard)) return "the clipboard is in use by another app.";
+        if (keepOnClipboard)
+        {
+            if (!ClipboardText.Set(text)) return PasteOutcome.Fail("the clipboard is in use by another app.");
+            Chord(Win32.VK_CONTROL, 'V');
+            return PasteOutcome.Done;
+        }
+
+        var previous = ClipboardText.Snapshot();
+        var owner = Owner;
+        if (!owner.Offer(text)) return PasteOutcome.Fail("the clipboard is in use by another app.");
+        owner.Arm();
         Chord(Win32.VK_CONTROL, 'V');
-        // Apps read the clipboard a little after the key press; restoring earlier would paste the old text.
-        await Task.Delay(300);
-        if (previous != null) ClipboardText.Set(previous, transient: true);
-        return null;
+        for (var waited = 0; waited < ReadWaitMs && !owner.Read; waited += 15) await Task.Delay(15);
+        if (!owner.Read)
+        {
+            owner.Materialize();
+            return PasteOutcome.LeftOnClipboard;
+        }
+        // A program may read more than one format, a moment apart.
+        await Task.Delay(200);
+        // Something copied since then belongs to the user and stays.
+        if (owner.OwnsClipboard && previous != null) ClipboardText.Restore(previous);
+        return PasteOutcome.Done;
     }
+
+    private const int ReadWaitMs = 1500;
+    private static ClipboardOwner? _owner;
+
+    // Created on first use, on the UI thread whose message loop answers its render requests.
+    private static ClipboardOwner Owner => _owner ??= new ClipboardOwner();
+
+    public static void Shutdown()
+    {
+        _owner?.Dispose();
+        _owner = null;
+    }
+}
+
+internal enum PasteStatus { Pasted, OnClipboard, Failed }
+
+/// <summary>How a paste ended. <see cref="PasteStatus.OnClipboard"/>: nothing read the text, so it was left on the clipboard.</summary>
+internal sealed record PasteOutcome(PasteStatus Status, string? Error = null)
+{
+    public static readonly PasteOutcome Done = new(PasteStatus.Pasted);
+    public static readonly PasteOutcome LeftOnClipboard = new(PasteStatus.OnClipboard, "the app did not take the text. It is on the clipboard.");
+    public static PasteOutcome Fail(string error) => new(PasteStatus.Failed, error);
+
+    public bool Applied => Status == PasteStatus.Pasted;
 }
