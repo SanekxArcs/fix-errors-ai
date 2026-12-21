@@ -4,5 +4,5 @@
     <string name="process_fix">Fix grammar (AI)</string>
     <string name="process_tools">AI Text Tools</string>
     <string name="a11y_summary">Shows a button next to text fields that fixes your text with AI.</string>
-    <string name="a11y_description">Fix Errors AI shows a small floating button while a text field is focused. When you tap it, the app reads the text of that field, sends it to the AI provider you configured (Google Gemini or your LM Studio server), and writes the corrected text back. Text is read only when you tap the button. Password fields are never read. If you turn on voice input, the microphone records only while you hold or tap the microphone button, and the recording is sent to Google Gemini to be written down.</string>
+    <string name="a11y_description">Fix Errors AI shows a small floating button while a text field is focused or the keyboard is open. When you tap it, the app reads the text of that field, sends it to the AI provider you configured (Google Gemini or your LM Studio server), and writes the corrected text back. Text is read only when you tap the button. Password fields are never read. If you turn on voice input, the microphone records only while you hold or tap the microphone button, and the recording is sent to Google Gemini to be written down.</string>
 </resources>

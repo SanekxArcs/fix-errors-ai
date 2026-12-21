@@ -99,7 +99,7 @@ fun SettingsTab() {
                 "Show the floating button",
                 settings.bubbleEnabled,
                 { update(settings.copy(bubbleEnabled = it)) },
-                "Appears while a text field is focused.",
+                "Appears while a text field is focused or the keyboard is open.",
             )
             SwitchRow(
                 "Use the whole field",

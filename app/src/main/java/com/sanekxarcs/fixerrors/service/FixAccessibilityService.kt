@@ -10,9 +10,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
@@ -28,6 +30,7 @@ import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -56,9 +59,10 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * Shows the floating button while a text field is focused, reads that field when
- * the button is used, and writes the result back. The text of a field is read
- * only at that moment; nothing is watched or logged while you type.
+ * Shows the floating button while a text field is focused or the on-screen
+ * keyboard is open, reads that field when the button is used, and writes the
+ * result back. The text of a field is read only at that moment; nothing is
+ * watched or logged while you type.
  *
  * With voice input on, a microphone button sits next to it: what you say while
  * it is held is written down by Gemini and typed at the cursor.
@@ -114,7 +118,12 @@ class FixAccessibilityService : AccessibilityService() {
     private var menuTarget: FieldTarget? = null
     private var pendingRetry: PendingRetry? = null
 
-    private val focusCheck = Runnable { checkFocus() }
+    private var focusCheckPending = false
+    private val focusCheck = Runnable {
+        focusCheckPending = false
+        checkFocus()
+    }
+    private val settledCheck = Runnable { checkFocus() }
     private val hidePill = Runnable { removePill() }
 
     // ── Lifecycle ────────────────────────────────────────────────────────────
@@ -130,9 +139,22 @@ class FixAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         scheduleFocusCheck()
+        val type = event?.eventType ?: return
+        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // The keyboard slides in and may send nothing once it is fully open, so look again then.
+            handler.removeCallbacks(settledCheck)
+            handler.postDelayed(settledCheck, 600)
+        }
     }
 
     override fun onInterrupt() = Unit
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // After a rotation the old position can be outside the screen. Rebuilding the button puts it back.
+        if (!recorder.isRecording) hideBubble()
+        scheduleFocusCheck()
+    }
 
     override fun onDestroy() {
         if (instance === this) instance = null
@@ -149,20 +171,46 @@ class FixAccessibilityService : AccessibilityService() {
 
     // ── Finding the text field ───────────────────────────────────────────────
 
+    /** Never postpones a check that is already waiting: a steady stream of events would hold it back forever. */
     private fun scheduleFocusCheck() {
-        handler.removeCallbacks(focusCheck)
+        if (focusCheckPending) return
+        focusCheckPending = true
         handler.postDelayed(focusCheck, 150)
     }
 
-    private fun focusedNode(): AccessibilityNodeInfo? =
-        runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+    /** Some apps draw their own fields, which take text without being marked as editable. */
+    private fun isTextField(node: AccessibilityNodeInfo): Boolean =
+        node.isEditable || node.actionList.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)
+
+    /** The focused text field, or whatever else has the focus when no text field does. */
+    private fun focusedNode(): AccessibilityNodeInfo? {
+        val focused = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+        if (focused != null && isTextField(focused)) return focused
+        // The system-wide search can miss a field that the active window does know about.
+        val inWindow = runCatching { rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+        return if (inWindow != null && isTextField(inWindow)) inWindow else focused ?: inWindow
+    }
+
+    /** True while the on-screen keyboard is open. A thin strip, as with a hardware keyboard, does not count. */
+    private fun keyboardOpen(): Boolean = runCatching {
+        val bounds = Rect()
+        windows.any { window ->
+            window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD && run {
+                window.getBoundsInScreen(bounds)
+                bounds.height() >= dp(100)
+            }
+        }
+    }.getOrDefault(false)
 
     private fun checkFocus() {
         if (instance !== this) return
         val node = focusedNode()
-        val editable = node != null && node.isEditable && !node.isPassword && node.packageName?.toString() != packageName
+        val app = node?.packageName ?: runCatching { rootInActiveWindow?.packageName }.getOrNull()
+        val allowed = node?.isPassword != true && app?.toString() != packageName
+        // An open keyboard is enough: some apps do not report their text field, or report it late.
+        val wanted = allowed && ((node != null && isTextField(node)) || keyboardOpen())
         val busy = job?.isActive == true || voiceJob?.isActive == true || recorder.isRecording
-        if (editable && Store.settings.bubbleEnabled) {
+        if (wanted && Store.settings.bubbleEnabled) {
             // A changed size, shape, icon or voice switch takes effect straight away.
             if (bubble != null && shownLook != wantedLook() && !recorder.isRecording) hideBubble()
             showBubble()
@@ -181,8 +229,10 @@ class FixAccessibilityService : AccessibilityService() {
             return null
         }
         val node = focusedNode()
-        if (node == null || !node.isEditable) return fail("Tap into a text field first.")
-        if (node.isPassword) return fail("Password fields are never read.")
+        if (node?.isPassword == true) return fail("Password fields are never read.")
+        if (node == null || !isTextField(node)) {
+            return fail(if (keyboardOpen()) "This app does not let me read its text field." else "Tap into a text field first.")
+        }
         val full = fieldText(node)
         val start = minOf(node.textSelectionStart, node.textSelectionEnd)
         val end = maxOf(node.textSelectionStart, node.textSelectionEnd)
@@ -495,7 +545,7 @@ class FixAccessibilityService : AccessibilityService() {
     private suspend fun typeSpoken(spoken: String, tokens: Tokens?, responseTimeMs: Long) {
         val node = focusedNode()
         var error: String? = null
-        if (node == null || !node.isEditable || node.isPassword) {
+        if (node == null || !isTextField(node) || node.isPassword) {
             error = "no text field is open."
         } else {
             val current = fieldText(node)
