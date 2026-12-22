@@ -1,6 +1,7 @@
 package com.sanekxarcs.fixerrors
 
 import com.sanekxarcs.fixerrors.core.Actions
+import com.sanekxarcs.fixerrors.core.KeepWords
 import com.sanekxarcs.fixerrors.core.Learning
 import com.sanekxarcs.fixerrors.core.Mistakes
 import com.sanekxarcs.fixerrors.core.TextOps
@@ -82,6 +83,13 @@ class CoreTest {
         assertEquals(" see you" to "Hi, see you", TextOps.insertAt("Hi,", 3, 3, "see you"))
         assertEquals("new " to "a new car", TextOps.insertAt("a old car", 2, 6, "new"))
         assertEquals("fine" to "I am fine.", TextOps.insertAt("I am .", 5, 5, "fine"))
+    }
+
+    @Test
+    fun wordsToKeepAreListedOnce() {
+        assertEquals(listOf("GitHub", "Łódź", "Levi's"), KeepWords.parse(" GitHub\nŁódź, GitHub\n\nLevi's ,"))
+        assertEquals("", KeepWords.instruction(" \n, "))
+        assertTrue(KeepWords.instruction("GitHub\nŁódź").endsWith(": GitHub, Łódź."))
     }
 
     @Test

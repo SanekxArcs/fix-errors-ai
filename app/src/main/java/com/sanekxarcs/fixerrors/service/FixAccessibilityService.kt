@@ -91,7 +91,7 @@ class FixAccessibilityService : AccessibilityService() {
     private class PillAction(val label: String, val onTap: () -> Unit)
 
     /** The settings the buttons are built from. A change rebuilds them. */
-    private data class ButtonLook(val size: Int, val opacity: Int, val shape: String, val icon: String, val stamp: Long, val voice: Boolean)
+    private data class ButtonLook(val size: Int, val opacity: Int, val shape: String, val icon: String, val stamp: Long, val voice: Boolean, val snap: Boolean, val shrink: Boolean)
 
     companion object {
         @Volatile
@@ -99,6 +99,10 @@ class FixAccessibilityService : AccessibilityService() {
             private set
 
         const val HIDE_MINUTES = 15
+        private const val IDLE_MS = 5_000L
+
+        /** Saved as the place of a button at the right edge: any screen is narrower. */
+        private const val RIGHT_EDGE = 1_000_000
 
         fun isEnabled(context: Context): Boolean {
             val enabled = android.provider.Settings.Secure.getString(
@@ -144,6 +148,7 @@ class FixAccessibilityService : AccessibilityService() {
     }
     private val settledCheck = Runnable { checkFocus() }
     private val hiddenEnds = Runnable { scheduleFocusCheck() }
+    private val becomeIdle = Runnable { if (isBusy()) stayAwake() else setIdle(true) }
     private val hidePill = Runnable { removePill() }
 
     // ── Lifecycle ────────────────────────────────────────────────────────────
@@ -264,7 +269,7 @@ class FixAccessibilityService : AccessibilityService() {
                 hidden = hiddenFor > 0 || app?.toString() in Store.settings.hiddenApps,
             )
         )
-        val busy = job?.isActive == true || voiceJob?.isActive == true || recorder.isRecording
+        val busy = isBusy()
         if (wanted && Store.settings.bubbleEnabled) {
             // A changed size, shape, icon or voice switch takes effect straight away.
             if (bubble != null && shownLook != wantedLook() && !recorder.isRecording) hideBubble()
@@ -305,7 +310,7 @@ class FixAccessibilityService : AccessibilityService() {
     private fun wantedLook(): ButtonLook = Store.settings.let {
         ButtonLook(
             it.bubbleSize.coerceIn(Settings.BUBBLE_SIZES), it.bubbleOpacity.coerceIn(Settings.BUBBLE_OPACITIES),
-            it.bubbleShape, it.bubbleIcon, it.bubbleIconStamp, it.voiceEnabled,
+            it.bubbleShape, it.bubbleIcon, it.bubbleIconStamp, it.voiceEnabled, it.bubbleSnap, it.bubbleShrink,
         )
     }
 
@@ -398,6 +403,7 @@ class FixAccessibilityService : AccessibilityService() {
                     startY = params.y
                     dragging = false
                     longPressed = false
+                    stayAwake()
                     handler.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -426,8 +432,10 @@ class FixAccessibilityService : AccessibilityService() {
                         // The old place is kept for when the button comes back.
                         hideByUser(drop)
                     } else if (dragging) {
-                        Store.bubbleX = params.x
+                        val right = params.x + size / 2 >= resources.displayMetrics.widthPixels / 2
+                        Store.bubbleX = if (!look.snap) params.x else if (right) RIGHT_EDGE else 0
                         Store.bubbleY = params.y
+                        if (look.snap) placeBubble()
                     } else if (!longPressed && event.actionMasked == MotionEvent.ACTION_UP) {
                         onBubbleTap()
                     }
@@ -444,6 +452,7 @@ class FixAccessibilityService : AccessibilityService() {
             shownLook = look
             setWorking(job?.isActive == true || voiceJob?.isActive == true)
             if (look.voice) showMic(look, size)
+            stayAwake()
         }
     }
 
@@ -452,7 +461,9 @@ class FixAccessibilityService : AccessibilityService() {
         val metrics = resources.displayMetrics
         val savedX = Store.bubbleX
         val savedY = Store.bubbleY
-        params.x = (if (savedX >= 0) savedX else metrics.widthPixels - params.width - dp(10)).coerceIn(0, maxOf(0, metrics.widthPixels - params.width))
+        val rightmost = maxOf(0, metrics.widthPixels - params.width)
+        val x = (if (savedX >= 0) savedX else rightmost - dp(10)).coerceIn(0, rightmost)
+        params.x = if (!Store.settings.bubbleSnap) x else if (x >= rightmost / 2) rightmost else 0
         params.y = (if (savedY >= 0) savedY else (metrics.heightPixels * 0.36f).toInt()).coerceIn(0, maxOf(0, metrics.heightPixels - params.height))
     }
 
@@ -493,6 +504,7 @@ class FixAccessibilityService : AccessibilityService() {
             recorder.cancel()
             removePill()
         }
+        handler.removeCallbacks(becomeIdle)
         mic?.let { view -> runCatching { windowManager.removeView(view) } }
         mic = null
         micParams = null
@@ -503,7 +515,30 @@ class FixAccessibilityService : AccessibilityService() {
         shownLook = null
     }
 
+    private fun isBusy(): Boolean = job?.isActive == true || voiceJob?.isActive == true || recorder.isRecording
+
+    /** The button at its full size, until it has not been used for a while. */
+    private fun stayAwake() {
+        setIdle(false)
+        handler.removeCallbacks(becomeIdle)
+        if (shownLook?.shrink == true) handler.postDelayed(becomeIdle, IDLE_MS)
+    }
+
+    /** Small and pale, towards the nearer edge. The area that can be tapped stays the same. */
+    private fun setIdle(idle: Boolean) {
+        val params = bubbleParams ?: return
+        val opacity = (shownLook?.opacity ?: 100) / 100f
+        val atLeft = params.x + params.width / 2 < resources.displayMetrics.widthPixels / 2
+        for (view in listOfNotNull(bubble, mic)) {
+            view.pivotX = if (atLeft) 0f else params.width.toFloat()
+            view.pivotY = params.height / 2f
+            view.animate().scaleX(if (idle) 0.5f else 1f).scaleY(if (idle) 0.5f else 1f)
+                .alpha(if (idle) opacity * 0.6f else opacity).setDuration(150).start()
+        }
+    }
+
     private fun setWorking(working: Boolean) {
+        stayAwake()
         bubbleSpinner?.visibility = if (working) View.VISIBLE else View.GONE
     }
 
@@ -522,6 +557,7 @@ class FixAccessibilityService : AccessibilityService() {
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    stayAwake()
                     downAt = event.eventTime
                     ignore = false
                     finishOnUp = false

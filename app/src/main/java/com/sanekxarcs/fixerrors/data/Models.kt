@@ -40,6 +40,12 @@ data class Settings(
     val bubbleIcon: String = "logo",
     /** Changes when a new custom image is picked, so the button is redrawn. */
     val bubbleIconStamp: Long = 0,
+    /** The button always sits at the left or right edge of the screen. */
+    val bubbleSnap: Boolean = false,
+    /** The button gets small and pale when it was not used for a few seconds. */
+    val bubbleShrink: Boolean = false,
+    /** Names and terms the AI must not change, one per line. */
+    val keepWords: String = "",
     // Look of the message shown after an action.
     val toastPosition: String = "button",
     val toastStyle: String = "color",
@@ -72,6 +78,9 @@ data class Settings(
         .put("bubbleShape", bubbleShape)
         .put("bubbleIcon", bubbleIcon)
         .put("bubbleIconStamp", bubbleIconStamp)
+        .put("bubbleSnap", bubbleSnap)
+        .put("bubbleShrink", bubbleShrink)
+        .put("keepWords", keepWords)
         .put("toastPosition", toastPosition)
         .put("toastStyle", toastStyle)
         .put("toastBackground", toastBackground)
@@ -110,6 +119,9 @@ data class Settings(
                 bubbleShape = json.optString("bubbleShape", defaults.bubbleShape),
                 bubbleIcon = json.optString("bubbleIcon", defaults.bubbleIcon),
                 bubbleIconStamp = json.optLong("bubbleIconStamp", 0),
+                bubbleSnap = json.optBoolean("bubbleSnap", defaults.bubbleSnap),
+                bubbleShrink = json.optBoolean("bubbleShrink", defaults.bubbleShrink),
+                keepWords = json.optString("keepWords", ""),
                 toastPosition = json.optString("toastPosition", defaults.toastPosition),
                 toastStyle = json.optString("toastStyle", defaults.toastStyle),
                 toastBackground = json.optString("toastBackground", ""),

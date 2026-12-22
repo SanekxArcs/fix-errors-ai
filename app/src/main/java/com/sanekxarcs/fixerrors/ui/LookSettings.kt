@@ -107,6 +107,8 @@ fun ButtonLookSection(settings: Settings, update: (Settings) -> Unit) {
             // "My own picture" needs a picture first.
             if (it == "custom" && !Look.customIconFile(context).exists()) pick() else update(settings.copy(bubbleIcon = it))
         })
+        SwitchRow("Stick to the edge", settings.bubbleSnap, { update(settings.copy(bubbleSnap = it)) }, "Moves to the nearer side of the screen when you let go.")
+        SwitchRow("Shrink when not used", settings.bubbleShrink, { update(settings.copy(bubbleShrink = it)) }, "Gets small and pale after a few seconds, so it covers less text. A tap still works.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (settings.bubbleIcon == "custom") OutlinedButton(onClick = { pick() }) { Text("Choose another picture") }
             val defaults = Settings()

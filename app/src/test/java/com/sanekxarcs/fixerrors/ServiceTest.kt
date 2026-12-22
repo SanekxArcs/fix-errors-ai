@@ -1,6 +1,7 @@
 package com.sanekxarcs.fixerrors
 
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.graphics.Rect
 import android.os.Looper
@@ -12,9 +13,11 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
+import com.sanekxarcs.fixerrors.ai.AiClient
 import com.sanekxarcs.fixerrors.core.Actions
 import com.sanekxarcs.fixerrors.data.Settings
 import com.sanekxarcs.fixerrors.data.Store
+import com.sanekxarcs.fixerrors.service.ButtonTile
 import com.sanekxarcs.fixerrors.service.FixAccessibilityService
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -47,6 +50,8 @@ class ServiceTest {
         Store.init(ApplicationProvider.getApplicationContext())
         Store.settings = Settings()
         Store.hiddenUntil = 0
+        Store.bubbleX = -1
+        Store.bubbleY = -1
         controller = Robolectric.buildService(FixAccessibilityService::class.java).create()
         service = controller.get()
         service.inputFocus = { focus }
@@ -314,5 +319,76 @@ class ServiceTest {
         assertNotNull(button())
         assertTrue(messages().none { "Not in" in it })
         assertTrue(Store.settings.hiddenApps.isEmpty())
+    }
+
+    private fun place() = (button()!!.layoutParams as WindowManager.LayoutParams).x
+
+    @Test
+    fun buttonSticksToTheEdge() {
+        Store.settings = Settings(bubbleSnap = true)
+        focus = field("text")
+        event()
+        val right = place()
+        assertEquals(service.resources.displayMetrics.widthPixels, right + button()!!.layoutParams.width)
+        fun drag(dx: Float) {
+            touch(button()!!, MotionEvent.ACTION_DOWN)
+            touch(button()!!, MotionEvent.ACTION_MOVE, 10f + dx, 10f)
+            touch(button()!!, MotionEvent.ACTION_UP, 10f + dx, 10f)
+            pass(300)
+        }
+        drag(-200f)
+        assertEquals(right, place())
+        drag(-800f)
+        assertEquals(0, place())
+        drag(800f)
+        assertEquals(right, place())
+    }
+
+    @Test
+    fun buttonShrinksUntilItIsTouched() {
+        Store.settings = Settings(bubbleShrink = true)
+        focus = field("text")
+        event()
+        assertEquals(1f, button()!!.scaleX)
+        pass(6000)
+        assertEquals(0.5f, button()!!.scaleX)
+        touch(button()!!, MotionEvent.ACTION_DOWN)
+        pass(300)
+        assertEquals(1f, button()!!.scaleX)
+        touch(button()!!, MotionEvent.ACTION_CANCEL)
+    }
+
+    @Test
+    fun tileShowsAndHidesTheButton() {
+        android.provider.Settings.Secure.putString(
+            service.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            ComponentName(service, FixAccessibilityService::class.java).flattenToString(),
+        )
+        focus = field("text")
+        event()
+        val tile = Robolectric.buildService(ButtonTile::class.java).create().get()
+        tile.onClick()
+        pass(1000)
+        assertNull(button())
+        tile.onClick()
+        pass(1000)
+        assertNotNull(button())
+        // Hidden for a while counts as off, so one tap brings it back.
+        Store.hiddenUntil = System.currentTimeMillis() + 60_000
+        pass(1000)
+        assertNull(button())
+        tile.onClick()
+        pass(1000)
+        assertNotNull(button())
+    }
+
+    @Test
+    fun wordsToKeepAreInThePrompt() {
+        assertFalse(AiClient.buildPrompt(Actions.FIX_GRAMMAR, "text", "").contains("never correct"))
+        Store.settings = Settings(keepWords = "GitHub")
+        assertTrue(AiClient.buildPrompt(Actions.FIX_GRAMMAR, "text", "").contains("never correct, translate or replace them: GitHub."))
+        assertTrue(AiClient.buildPrompt(Actions.REPLY_ASSIST, "text", "hi").contains("GitHub"))
+        // The text itself is the prompt here, so nothing is added.
+        assertEquals("text", AiClient.buildPrompt(Actions.AI_PROMPT, "text", ""))
     }
 }

@@ -93,6 +93,8 @@ Around the actions:
 - **Undo.** A tap in the result message puts your text back, and so does the menu later on.
 - **Your own action list.** Rename, rewrite, reorder or delete any action, add prompts and translations of your own, and restore the defaults when you want them back.
 - **Your own look.** Themes for light and dark (the extension's colours, black and white, violet, Material You); the floating button's size, opacity, shape and picture; where the result message shows, its colours, text size and time on screen.
+- **Words to keep.** Names, brands and terms the AI must not change, in every prompt and in voice input.
+- **A button that stays out of the way.** It can stick to the edge, shrink when it is not used, and be switched on and off from a quick settings tile.
 - **Fallback provider.** If Gemini fails, the request goes to LM Studio, or the other way round.
 - **Retry with another model** when a model is overloaded or too slow.
 - **Per-model budgets.** Requests and tokens per minute and per day, so a free key is not burned by accident.
@@ -157,7 +159,7 @@ Open the folder in Android Studio and press Run, or from a terminal:
 
 ```sh
 ./gradlew assembleRelease     # app/build/outputs/apk/release/app-release.apk
-./gradlew testDebugUnitTest   # tests for the diff, layout fixer and mistakes dictionary
+./gradlew testDebugUnitTest   # tests, also of the floating button itself, without a phone
 ```
 
 The screenshots above are drawn from the real screens with sample data, without a phone:
@@ -166,7 +168,7 @@ The screenshots above are drawn from the real screens with sample data, without 
 ./gradlew testDebugUnitTest -Pscreenshots   # writes docs/screenshots/
 ```
 
-On Windows, when the user folder has a space in its name, give Robolectric another folder to keep its files in: `-Pscreenshots=C:/robolectric`.
+When the user folder has a space in its name, Robolectric keeps its files in the temp folder instead. To choose another one: `-Pscreenshots=C:/robolectric`.
 
 Built with Android Gradle Plugin 9.5, Gradle 9.9 and Kotlin 2.4. Gradle runs on JDK 25, the one bundled with Android Studio, and downloads it by itself when it is missing.
 

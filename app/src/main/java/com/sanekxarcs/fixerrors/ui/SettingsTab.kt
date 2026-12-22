@@ -1,8 +1,12 @@
 package com.sanekxarcs.fixerrors.ui
 
+import android.app.StatusBarManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,6 +22,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.sanekxarcs.fixerrors.BuildConfig
+import com.sanekxarcs.fixerrors.R
 import com.sanekxarcs.fixerrors.ai.AiClient
 import com.sanekxarcs.fixerrors.core.DEFAULT_GEMINI_MODEL
 import com.sanekxarcs.fixerrors.core.DEFAULT_LM_STUDIO_URL
@@ -27,6 +32,7 @@ import com.sanekxarcs.fixerrors.data.LimitProfile
 import com.sanekxarcs.fixerrors.data.ModelLimits
 import com.sanekxarcs.fixerrors.data.Settings
 import com.sanekxarcs.fixerrors.data.Store
+import com.sanekxarcs.fixerrors.service.ButtonTile
 import com.sanekxarcs.fixerrors.service.FixAccessibilityService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -145,6 +151,18 @@ fun SettingsTab() {
             )
             Muted("Tap: fix spelling and grammar. Hold: all actions, review and Reply Assist. Drag: move the button, or drop it on a target at the bottom to hide it. Tap while it is working: cancel.")
             Muted("Its size, shape and picture are under “Button look” below.")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                OutlinedButton(onClick = {
+                    context.getSystemService(StatusBarManager::class.java).requestAddTileService(
+                        ComponentName(context, ButtonTile::class.java), context.getString(R.string.tile_label),
+                        Icon.createWithResource(context, R.drawable.ic_bubble), context.mainExecutor,
+                    ) { result ->
+                        if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) context.toast("The tile is already in the quick settings.")
+                    }
+                }) { Text("Add a quick settings tile") }
+            } else {
+                Muted("There is also a quick settings tile that shows and hides the button: pull the panel down, tap the pencil and drag “${context.getString(R.string.tile_label)}” in.")
+            }
             if (settings.hiddenApps.isNotEmpty()) {
                 HorizontalDivider()
                 Text("Hidden in these apps", style = MaterialTheme.typography.bodyLarge)

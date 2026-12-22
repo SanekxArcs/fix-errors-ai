@@ -72,6 +72,22 @@ Rules:
         }
 }
 
+/** The user's own names and terms, which the AI has to leave as they are. */
+object KeepWords {
+    private const val MAX_WORDS = 200
+
+    /** One per line or separated by commas, as typed in the Prompts tab. */
+    fun parse(text: String): List<String> =
+        text.split('\n', ',').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_WORDS)
+
+    /** The sentence added to a prompt, or "" when there are no words. */
+    fun instruction(text: String): String {
+        val words = parse(text)
+        if (words.isEmpty()) return ""
+        return "Spell these names and terms exactly as written here, and never correct, translate or replace them: ${words.joinToString(", ")}."
+    }
+}
+
 /** One entry of the action list: its name in the menus and the instruction sent to the AI. */
 data class ActionDef(val id: String, val label: String, val prompt: String)
 

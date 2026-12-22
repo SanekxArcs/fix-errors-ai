@@ -48,6 +48,21 @@ fun PromptsTab() {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("Prompts", style = MaterialTheme.typography.headlineSmall)
+        SectionHeader("Words to keep", "Names, brands and terms the AI must not change. They are added to every prompt and to voice input.")
+        SectionCard {
+            var words by remember { mutableStateOf(Store.settings.keepWords) }
+            OutlinedTextField(
+                value = words,
+                onValueChange = {
+                    words = it
+                    Store.settings = Store.settings.copy(keepWords = it)
+                },
+                placeholder = { Text("One per line, for example:\nGitHub\nŁódź") },
+                minLines = 2,
+                maxLines = 8,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         SectionHeader(
             "Your actions",
             "Everything in the action menu. Rename, rewrite, reorder or delete any of them, or add your own. Changes save automatically.",
