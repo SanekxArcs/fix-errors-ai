@@ -32,8 +32,8 @@ android {
         applicationId = "com.sanekxarcs.fixerrors"
         minSdk = 26
         targetSdk = 34
-        versionCode = tagVersion?.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch } ?: 10700
-        versionName = tagVersion?.let { (major, minor, patch) -> "$major.$minor.$patch" } ?: "1.7.0"
+        versionCode = tagVersion?.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch } ?: 10701
+        versionName = tagVersion?.let { (major, minor, patch) -> "$major.$minor.$patch" } ?: "1.7.1"
     }
 
     signingConfigs {
