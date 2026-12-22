@@ -64,7 +64,7 @@ The Android version of [Fix Errors AI](https://github.com/SanekxArcs/fix-errors-
 | Where | How |
 |---|---|
 | **Floating button** | **Tap** fixes spelling and grammar in the field, or only in the selected text. **Hold** opens every action, the review panel and Reply Assist. **Drag** moves the button; drop it on a target at the bottom of the screen to hide it for 15 minutes or in that app. While it is working it shows **✕**: a tap cancels. After a change it shows **↶** for a few seconds: a tap undoes it. |
-| **Microphone button** (beta, off by default) | **Hold** it and speak, then let go, or **tap** once to start and again to finish. Gemini writes down what you said, fixes the grammar, and it is typed at the cursor. |
+| **Microphone button** (beta, off by default) | **Hold** it and speak, then let go, or **tap** once to start and again to finish. The words appear while you speak; when you finish, Gemini tidies them up and they are typed at the cursor. |
 | **Text selection menu** | Select text in any app and pick **Fix grammar (AI)** or **AI Text Tools** next to Copy and Paste. |
 | **Share** | Share text from any app to Fix Errors AI to open it in the review panel. |
 | **Compose tab** | Type or paste text inside the app, pick an action, copy the result. |
@@ -150,7 +150,7 @@ The floating button does not appear in password fields, and some banking apps bl
 
 - The text of a field is read only when you use the button. Nothing is watched or logged while you type.
 - Text is sent only to the provider you configured: Google Gemini, or your own LM Studio server.
-- With voice input on, the microphone records only between pressing and releasing the microphone button. The recording is kept in memory, sent to Gemini with your key, and not saved.
+- With voice input on, the microphone records only between pressing and releasing the microphone button. What you say goes to Gemini with your key while you speak (turn off "Show the text while you speak" to send it only when you finish). The recording is kept in memory and not saved. On a free Gemini key, Google may use it to improve its products.
 - Settings, prompts, history and the mistakes dictionary stay on the phone.
 
 ## Build

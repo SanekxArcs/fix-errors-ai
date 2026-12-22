@@ -34,6 +34,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowAudioRecord
 import org.robolectric.shadows.ShadowWindowManagerImpl
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -272,6 +273,46 @@ class ServiceTest {
         waitUntil("the error") { messages().any { it.startsWith("Not undone") } }
         assertEquals("something else", field.text.toString())
         assertEquals("ghbdsn", clipboard())
+    }
+
+    // ── Live voice input ─────────────────────────────────────────────────────
+
+    @Test
+    fun spokenTextIsShownLiveAndThenTyped() {
+        // A microphone that delivers silence at about the speed of a real one.
+        ShadowAudioRecord.setSourceProvider {
+            object : ShadowAudioRecord.AudioRecordSource {
+                override fun readInByteArray(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int, isBlocking: Boolean): Int {
+                    Thread.sleep(50)
+                    return sizeInBytes
+                }
+            }
+        }
+        shadowOf(service.application).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        FakeLiveServer { message, reply, _ ->
+            val input = message.optJSONObject("realtimeInput")
+            when {
+                message.has("setup") -> reply("""{"setupComplete":{}}""")
+                input?.has("audio") == true -> reply("""{"serverContent":{"interimInputTranscription":{"text":"see you um tomorrow"}}}""")
+                input?.has("activityEnd") == true ->
+                    reply("""{"serverContent":{"inputTranscription":{"text":"See you tomorrow."},"turnComplete":true}}""")
+            }
+        }.use {
+            Store.settings = Settings(voiceEnabled = true, geminiApiKey = "key")
+            val field = field("Hi!")
+            focus = field
+            event()
+            val mic = views().first { it.contentDescription?.startsWith("Voice input") == true }
+            touch(mic, MotionEvent.ACTION_DOWN)
+            waitUntil("the live text") { "see you um tomorrow" in messages() }
+            assertEquals("Hi!", field.text.toString())
+            // The first tap only starts the recording, the second one ends it.
+            touch(mic, MotionEvent.ACTION_UP)
+            Thread.sleep(400)
+            touch(mic, MotionEvent.ACTION_DOWN)
+            touch(mic, MotionEvent.ACTION_UP)
+            waitUntil("the text was typed") { field.text.toString() == "Hi! See you tomorrow." }
+        }
     }
 
     // ── Hiding the button ────────────────────────────────────────────────────

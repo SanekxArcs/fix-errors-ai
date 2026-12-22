@@ -29,10 +29,11 @@ class VoiceRecorder {
 
     /**
      * Starts recording. The caller has checked the microphone permission.
+     * @param onSound called on the recording thread with each piece of sound: the buffer, and how many bytes of it count.
      * @param onLimit called on the recording thread when MAX_SECONDS is reached.
      */
     @SuppressLint("MissingPermission")
-    fun start(onLimit: () -> Unit): Boolean {
+    fun start(onSound: (ByteArray, Int) -> Unit = { _, _ -> }, onLimit: () -> Unit): Boolean {
         if (running) return true
         val minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (minBuffer <= 0) return false
@@ -54,6 +55,7 @@ class VoiceRecorder {
                 val read = recorder.read(chunk, 0, chunk.size)
                 if (read <= 0) break
                 synchronized(pcm) { pcm.write(chunk, 0, read) }
+                onSound(chunk, read)
                 if (pcm.size() >= MAX_SECONDS * BYTES_PER_SECOND) {
                     onLimit()
                     break

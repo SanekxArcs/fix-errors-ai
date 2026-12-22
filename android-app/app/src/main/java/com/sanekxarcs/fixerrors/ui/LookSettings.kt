@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sanekxarcs.fixerrors.ai.LiveTranscriber
 import com.sanekxarcs.fixerrors.R
 import com.sanekxarcs.fixerrors.core.DEFAULT_GEMINI_MODEL
 import com.sanekxarcs.fixerrors.data.Settings
@@ -291,9 +292,16 @@ fun VoiceSection(settings: Settings, update: (Settings) -> Unit) {
             { update(settings.copy(voiceFixGrammar = it)) },
             "Also leaves out filler words and false starts. Off: written down word for word.",
         )
+        SwitchRow(
+            "Show the text while you speak",
+            settings.voiceLive,
+            { update(settings.copy(voiceLive = it)) },
+            "Uses ${LiveTranscriber.MODEL}. With “Fix grammar” on, spoken corrections such as “delete the last sentence” work too. " +
+                "If the live connection fails, or custom model budgets are on, the recording is sent when you finish.",
+        )
         Muted(
             "Hold the microphone and speak, then let go — or tap it once to start and again to finish. " +
-                "The recording is sent to Gemini (${settings.geminiModel.ifBlank { DEFAULT_GEMINI_MODEL }}) with your API key, " +
+                "What you say is sent to Gemini (${if (settings.voiceLive) LiveTranscriber.MODEL else settings.geminiModel.ifBlank { DEFAULT_GEMINI_MODEL }}) with your API key, " +
                 "written down and typed at the cursor. Up to ${VoiceRecorder.MAX_SECONDS / 60} minutes at a time. " +
                 "A tap on either button while it is working cancels."
         )

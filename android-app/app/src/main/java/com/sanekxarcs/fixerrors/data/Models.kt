@@ -58,6 +58,7 @@ data class Settings(
     // Dictation with the microphone button.
     val voiceEnabled: Boolean = false,
     val voiceFixGrammar: Boolean = true,
+    val voiceLive: Boolean = true,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("aiProvider", aiProvider)
@@ -92,6 +93,7 @@ data class Settings(
         .put("toastSeconds", toastSeconds)
         .put("voiceEnabled", voiceEnabled)
         .put("voiceFixGrammar", voiceFixGrammar)
+        .put("voiceLive", voiceLive)
 
     companion object {
         val BUBBLE_SIZES = 32..96
@@ -134,6 +136,7 @@ data class Settings(
                 toastSeconds = json.optInt("toastSeconds", defaults.toastSeconds).coerceIn(TOAST_SECONDS),
                 voiceEnabled = json.optBoolean("voiceEnabled", defaults.voiceEnabled),
                 voiceFixGrammar = json.optBoolean("voiceFixGrammar", defaults.voiceFixGrammar),
+                voiceLive = json.optBoolean("voiceLive", defaults.voiceLive),
             )
         }
     }

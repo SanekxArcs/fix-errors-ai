@@ -101,8 +101,11 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    // WebSocket for live voice input.
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
     // The real JSON classes: the ones in the Android stubs only throw.
     testImplementation("org.json:json:20250517")
     // For ServiceTest.kt, and Screenshots.kt, which draws the README screenshots.

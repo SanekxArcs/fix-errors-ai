@@ -40,6 +40,8 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import com.sanekxarcs.fixerrors.R
 import com.sanekxarcs.fixerrors.ai.AiClient
+import com.sanekxarcs.fixerrors.ai.AiResult
+import com.sanekxarcs.fixerrors.ai.LiveTranscriber
 import com.sanekxarcs.fixerrors.ai.ModelOverride
 import com.sanekxarcs.fixerrors.ai.Processor
 import com.sanekxarcs.fixerrors.core.Actions
@@ -47,6 +49,7 @@ import com.sanekxarcs.fixerrors.core.ButtonRules
 import com.sanekxarcs.fixerrors.core.FieldState
 import com.sanekxarcs.fixerrors.core.TextOps
 import com.sanekxarcs.fixerrors.core.TextOps.Written
+import com.sanekxarcs.fixerrors.data.ModelLimits
 import com.sanekxarcs.fixerrors.data.Settings
 import com.sanekxarcs.fixerrors.data.Store
 import com.sanekxarcs.fixerrors.data.Tokens
@@ -63,6 +66,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
 /**
@@ -130,10 +134,14 @@ class FixAccessibilityService : AccessibilityService() {
     private var shownLook: ButtonLook? = null
     private var bubbleShownAt = 0L
     private var pill: View? = null
+    private var pillLabel: TextView? = null
 
     private var mic: FrameLayout? = null
     private var micParams: WindowManager.LayoutParams? = null
     private val recorder = VoiceRecorder()
+
+    /** Writes the current recording down while it is made. Null when that is off. */
+    private var live: LiveTranscriber? = null
     private var voiceJob: Job? = null
 
     /** The last recording that could not be written down, kept so "Try again" does not need a new one. */
@@ -198,6 +206,7 @@ class FixAccessibilityService : AccessibilityService() {
         handler.removeCallbacksAndMessages(null)
         scope.cancel()
         recorder.cancel()
+        dropLive()
         removePill()
         hideBubble()
         super.onDestroy()
@@ -519,6 +528,7 @@ class FixAccessibilityService : AccessibilityService() {
         dropZones = null
         if (recorder.isRecording) {
             recorder.cancel()
+            dropLive()
             removePill()
         }
         handler.removeCallbacks(becomeIdle)
@@ -674,8 +684,12 @@ class FixAccessibilityService : AccessibilityService() {
             return
         }
         // Reaching the length limit ends the recording as if the button was released.
-        val started = recorder.start { handler.post { if (recorder.isRecording) stopAndTranscribe() } }
+        dropLive()
+        val writer = startLive()
+        live = writer
+        val started = recorder.start({ sound, size -> writer?.send(sound, size) }) { handler.post { if (recorder.isRecording) stopAndTranscribe() } }
         if (!started) {
+            dropLive()
             showPill("Could not start the microphone. Another app may be using it.", Look.Kind.ERROR, errorMs(6000))
             return
         }
@@ -684,8 +698,30 @@ class FixAccessibilityService : AccessibilityService() {
         showPill("Listening… release when you are done.", Look.Kind.RECORDING, 0)
     }
 
+    /** Budgets count tokens before a request is sent, which is not possible for speech that is still being spoken. */
+    private fun startLive(): LiveTranscriber? {
+        val settings = Store.settings
+        if (!settings.voiceLive || settings.geminiApiKey.isBlank() || ModelLimits.budgetsEnabled()) return null
+        lateinit var writer: LiveTranscriber
+        writer = LiveTranscriber(settings) { text -> handler.post { if (live === writer) showSpoken(text) } }
+        return writer.takeIf { runCatching { it.start() }.isSuccess }
+    }
+
+    private fun dropLive() {
+        live?.close()
+        live = null
+    }
+
+    /** What was heard so far, in the message that is already on the screen. The newest words matter, so the start is cut. */
+    private fun showSpoken(text: String) {
+        if (text.isBlank()) return
+        spokenShown = true
+        pillLabel?.text = if (text.length <= SPOKEN_SHOWN) text else "…" + text.takeLast(SPOKEN_SHOWN).substringAfter(' ')
+    }
+
     private fun cancelRecording() {
         recorder.cancel()
+        dropLive()
         setMicRecording(false)
         showPill("Recording discarded.", Look.Kind.INFO, 2500)
     }
@@ -694,25 +730,36 @@ class FixAccessibilityService : AccessibilityService() {
         val wav = recorder.stop()
         setMicRecording(false)
         if (wav == null) {
+            dropLive()
             showPill("That was too short. Hold the microphone while you speak.", Look.Kind.INFO, 3500)
             return
         }
-        transcribe(wav)
+        transcribe(wav, live)
     }
 
-    /** Sends a recording to Gemini and types the text. On failure the recording is kept for "Try again". */
-    private fun transcribe(wav: ByteArray) {
+    /** The text of the live connection, or null when it failed or heard nothing. Then the recording is sent instead. */
+    private suspend fun finishLive(writer: LiveTranscriber): AiResult? = try {
+        withTimeoutOrNull(LIVE_FINISH_MS) { writer.finish() }
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Gets the text of a recording, from `writer` when it was heard live, and types it. On failure the recording is kept for "Try again". */
+    private fun transcribe(wav: ByteArray, writer: LiveTranscriber? = null) {
         voiceJob?.cancel()
         failedVoice = null
         val settings = Store.settings
         val launched = scope.launch(start = CoroutineStart.LAZY) {
             val mine = coroutineContext[Job]
             setWorking(true)
-            showPill("Writing down what you said…", Look.Kind.WORKING, 0)
+            // Live text stays on the screen until the final one is there.
+            if (!spokenShown || writer == null) showPill("Writing down what you said…", Look.Kind.WORKING, 0)
             val startedAt = System.currentTimeMillis()
             var writing = false
             try {
-                val result = AiClient.transcribe(wav, settings, settings.voiceFixGrammar)
+                val result = writer?.let { finishLive(it) } ?: AiClient.transcribe(wav, settings, settings.voiceFixGrammar)
                 ensureActive()
                 if (result.text.isBlank()) showPill("No speech was heard.", Look.Kind.INFO, 3500)
                 else {
@@ -729,11 +776,13 @@ class FixAccessibilityService : AccessibilityService() {
                     Look.Kind.ERROR,
                     RETRY_MS,
                     listOf(
-                        PillAction("Try again") { failedVoice?.let(::transcribe) },
+                        PillAction("Try again") { failedVoice?.let { transcribe(it) } },
                         PillAction("Discard") { failedVoice = null },
                     ),
                 )
             } finally {
+                writer?.close()
+                if (live === writer) live = null
                 if (voiceJob === mine) {
                     setWorking(job?.isActive == true)
                     scheduleFocusCheck()
@@ -778,6 +827,15 @@ class FixAccessibilityService : AccessibilityService() {
 
     /** Errors with a "Try again" button stay long enough to reach it. */
     private val RETRY_MS = 20_000L
+
+    /** How long the final text of live voice input may take before the recording is sent instead. */
+    private val LIVE_FINISH_MS = 6_000L
+
+    /** Live text longer than this shows only its end. */
+    private val SPOKEN_SHOWN = 120
+
+    /** The message on the screen shows live text. */
+    private var spokenShown = false
 
     /** Errors stay at least as long as they take to read. */
     private fun errorMs(atLeast: Long): Long = maxOf(atLeast, doneMs())
@@ -882,7 +940,10 @@ class FixAccessibilityService : AccessibilityService() {
                 else maxOf(bubbleY, micY) + size + dp(8)
             }
         }
-        if (runCatching { windowManager.addView(view, params) }.isSuccess) pill = view
+        if (runCatching { windowManager.addView(view, params) }.isSuccess) {
+            pill = view
+            pillLabel = label
+        }
         handler.removeCallbacks(hidePill)
         if (durationMs > 0) handler.postDelayed(hidePill, durationMs)
     }
@@ -891,6 +952,8 @@ class FixAccessibilityService : AccessibilityService() {
         handler.removeCallbacks(hidePill)
         pill?.let { view -> runCatching { windowManager.removeView(view) } }
         pill = null
+        pillLabel = null
+        spokenShown = false
     }
 
     // ── Button gestures ──────────────────────────────────────────────────────
