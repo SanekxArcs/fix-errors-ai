@@ -1,6 +1,6 @@
 {
   "name": "fix-errors-ai-extension",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "private": true,
   "description": "A polished browser writing assistant powered by your own AI provider.",
   "type": "module",
