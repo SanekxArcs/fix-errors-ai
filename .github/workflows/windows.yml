@@ -1,0 +1,26 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    paths: ["windows-app/**", ".github/workflows/windows.yml"]
+  pull_request:
+    paths: ["windows-app/**", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet test tests/FixErrors.Core.Tests
+      - run: dotnet build src/FixErrors.App -c Release -p:Platform=x64

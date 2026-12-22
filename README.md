@@ -1,77 +1,53 @@
 <p align="center">
-  <img src="docs/icon.png" width="96" alt="Fix Errors AI icon" />
+  <img src="extension%20for%20browsers/icons/icon128.png" width="96" alt="Fix Errors AI icon" />
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/header/transparent.svg?title=Fix+Errors+AI+for+Android&subtitle=Type+anywhere.+Tap+the+button.+The+text+is+fixed+in+place.&mode=dark&align=center" />
-    <img alt="Fix Errors AI for Android" src="https://shieldcn.dev/header/transparent.svg?title=Fix+Errors+AI+for+Android&subtitle=Type+anywhere.+Tap+the+button.+The+text+is+fixed+in+place.&mode=light&align=center" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/header/transparent.svg?title=Fix+Errors+AI&subtitle=Select+text+anywhere.+Fix+it,+rewrite+it,+translate+it,+reply+to+it.&mode=dark&align=center" />
+    <img alt="Fix Errors AI" src="https://shieldcn.dev/header/transparent.svg?title=Fix+Errors+AI&subtitle=Select+text+anywhere.+Fix+it,+rewrite+it,+translate+it,+reply+to+it.&mode=light&align=center" />
   </picture>
 </p>
 
 <p align="center">
-  <img alt="Android 8.0 and newer" src="https://shieldcn.dev/badge/Android-8.0%2B-3DDC84.svg?variant=secondary&logo=android" />
-  <img alt="Kotlin and Jetpack Compose" src="https://shieldcn.dev/badge/Kotlin-Compose-7F52FF.svg?variant=secondary&logo=kotlin" />
+  <a href="https://github.com/SanekxArcs/fix-errors-ai/stargazers"><img alt="GitHub stars" src="https://shieldcn.dev/github/stars/SanekxArcs/fix-errors-ai.svg?variant=secondary" /></a>
+  <a href="https://github.com/SanekxArcs/fix-errors-ai/commits/main"><img alt="Last commit" src="https://shieldcn.dev/github/last-commit/SanekxArcs/fix-errors-ai.svg?variant=secondary" /></a>
+  <img alt="Extension 2.1.0" src="https://shieldcn.dev/badge/extension-2.1.0-16A34A.svg?variant=secondary&logo=googlechrome" />
+  <img alt="Desktop 1.2.0" src="https://shieldcn.dev/badge/desktop-1.2.0-0078D4.svg?variant=secondary&logo=electron" />
   <img alt="Bring your own AI" src="https://shieldcn.dev/badge/AI-bring%20your%20own-F59E0B.svg?variant=secondary&logo=googlegemini" />
   <img alt="No servers" src="https://shieldcn.dev/badge/servers-none-7C3AED.svg?variant=secondary&logo=shield" />
 </p>
 
 <p align="center">
-  A small floating button sits next to any text field on the phone.<br/>
-  Tap it and the text is corrected in place, using <b>your</b> Gemini key or a local LM Studio model.
+  Highlight any text, press a shortcut or right-click, and the improved version lands back in place.<br/>
+  Grammar, tone, translation, formatting, a drafted reply. Powered by <b>your</b> Gemini key or a local LM Studio model.
 </p>
 
 ---
 
-The Android version of [Fix Errors AI](https://github.com/SanekxArcs/fix-errors-ex). It is a personal build: it is installed from the APK in this repository's Releases, not from Google Play.
+## One idea, every platform
 
-## Screenshots
+| | What it is | Where it works |
+|---|---|---|
+| [**Browser extension**](extension%20for%20browsers/) | Chrome and Edge, Manifest V3, built with WXT | Any website: inputs, textareas, rich editors |
+| [**Windows app**](windows-app/) | Native WinUI 3 app with a tray icon | Any application, through global hotkeys or a Compose window |
+| [**Android app**](android-app/) | Kotlin and Jetpack Compose, with a floating button | Any text field on the phone |
+| [**Electron app**](desktop-app/) (discontinued) | The first Windows version, replaced by the native app | Any application |
 
-<table>
-<tr>
-<td align="center"><img src="docs/screenshots/action-menu.png" width="210" alt="The action menu over another app" /></td>
-<td align="center"><img src="docs/screenshots/compose.png" width="210" alt="The Compose tab" /></td>
-<td align="center"><img src="docs/screenshots/history.png" width="210" alt="The History tab" /></td>
-<td align="center"><img src="docs/screenshots/mistakes.png" width="210" alt="The Mistakes tab" /></td>
-</tr>
-<tr><td align="center"><sub><b>Action menu</b><br/>Hold the button, or pick AI Text Tools in the selection menu</sub></td><td align="center"><sub><b>Compose</b><br/>Type or paste, pick an action, copy the result</sub></td><td align="center"><sub><b>History</b><br/>Every edit with the changes highlighted</sub></td><td align="center"><sub><b>Mistakes</b><br/>What gets corrected most often</sub></td></tr>
-<tr>
-<td align="center"><img src="docs/screenshots/prompts.png" width="210" alt="The Prompts tab" /></td>
-<td align="center"><img src="docs/screenshots/settings-button.png" width="210" alt="Button look settings" /></td>
-<td align="center"><img src="docs/screenshots/settings-message.png" width="210" alt="Result message settings" /></td>
-<td align="center"><img src="docs/screenshots/theme-light.png" width="210" alt="The light theme" /></td>
-</tr>
-<tr><td align="center"><sub><b>Prompts</b><br/>Your own list of actions</sub></td><td align="center"><sub><b>Button look</b><br/>Size, opacity, shape and picture</sub></td><td align="center"><sub><b>Result message</b><br/>Place, colours, text size and time</sub></td><td align="center"><sub><b>Themes</b><br/>Light and dark, four colour sets</sub></td></tr>
-</table>
+They share the same actions, the same prompts and the same "bring your own AI" model, and none depends on another. Install any of them.
 
-<details>
-<summary><b>More themes</b></summary>
+## Why people like it
 
-<br/>
-
-<table>
-<tr>
-<td align="center"><img src="docs/screenshots/theme-mono.png" width="210" alt="Black and white theme, dark" /></td>
-<td align="center"><img src="docs/screenshots/theme-violet.png" width="210" alt="Violet theme, dark" /></td>
-</tr>
-<tr><td align="center"><sub>Black &amp; white</sub></td><td align="center"><sub>Violet</sub></td></tr>
-</table>
-
-</details>
-
-## How you use it
-
-| Where | How |
-|---|---|
-| **Floating button** | **Tap** fixes spelling and grammar in the field, or only in the selected text. **Hold** opens every action, the review panel and Reply Assist. **Drag** moves the button; drop it on a target at the bottom of the screen to hide it for 15 minutes or in that app. While it is working it shows **✕**: a tap cancels. After a change it shows **↶** for a few seconds: a tap undoes it. |
-| **Microphone button** (beta, off by default) | **Hold** it and speak, then let go, or **tap** once to start and again to finish. Gemini writes down what you said, fixes the grammar, and it is typed at the cursor. |
-| **Text selection menu** | Select text in any app and pick **Fix grammar (AI)** or **AI Text Tools** next to Copy and Paste. |
-| **Share** | Share text from any app to Fix Errors AI to open it in the review panel. |
-| **Compose tab** | Type or paste text inside the app, pick an action, copy the result. |
+- **It edits in place.** The result replaces your selection right inside Gmail, Slack, Jira, Notion, a form, anything. No copy and paste round trip.
+- **Your key, your data.** There is no service in the middle. Text goes straight from your browser to Google Gemini or to LM Studio on your own machine. Settings, prompts and history never leave the device.
+- **Zero footprint until you ask.** No content script on every page. The extension injects itself into the active tab only when you trigger an action, inside an isolated shadow root.
+- **Budget guard rails.** Optional per-minute and per-day limits on requests and tokens, reserved before each call, so retries and parallel requests cannot blow past your quota.
+- **Fallback provider.** Gemini can fall back to LM Studio, and LM Studio to Gemini or another local model, when the primary fails or hits its budget.
+- **Editable prompts.** Every action's system prompt is yours to change in the Prompts tab.
+- **It shows what was wrong.** After a grammar fix the toast names the corrections, History highlights the changed words, and the Mistakes tab lists what you get wrong most often. All of it is worked out on your device and can be exported as JSON.
+- **Review mode.** `Alt+Shift+R` opens a panel with your text and an editable result before anything is applied.
 
 ## What it can do
-
-Everything the browser extension does. The list starts with the same actions and the same prompts, and it is yours to change.
 
 | Action | Result |
 |---|---|
@@ -80,124 +56,149 @@ Everything the browser extension does. The list starts with the same actions and
 | Change tone | Formal, Casual, Empathetic, or with emojis |
 | Official email | Rewritten as a business email |
 | Shorter / longer | Condensed or expanded |
-| Translate | Polish, Ukrainian, English (US), and any language you add |
+| Translate | Polish, Ukrainian, English (US) |
 | Format | Markdown or a Slack message |
 | Fix keyboard layout | Ukrainian and English layout mix-ups, done locally with no AI call |
-| Reply Assist | Refines your reply to match the tone of the conversation |
-| Use as an AI prompt | Uses the text as a one-off prompt |
-| Your own actions | Any number of prompts with your own names |
+| **Reply Assist** | Drafts a reply that matches the tone of the conversation |
+| **Custom prompt** | Uses the selection as a one-off prompt |
 
-Around the actions:
+## Quick start
 
-- **Review before applying.** See the result, edit it, run another action on it, then apply.
-- **Undo.** Right after a change the button turns into an undo button; later the hold menu has it.
-- **Your own action list.** Rename, rewrite, reorder or delete any action, add prompts and translations of your own, and restore the defaults when you want them back.
-- **Your own look.** Themes for light and dark (the extension's colours, black and white, violet, Material You); the floating button's size, opacity, shape and picture; where the result message shows, its colours, text size and time on screen.
-- **Words to keep.** Names, brands and terms the AI must not change, in every prompt and in voice input.
-- **A button that stays out of the way.** It can stick to the edge, shrink when it is not used, and be switched on and off from a quick settings tile.
-- **Fallback provider.** If Gemini fails, the request goes to LM Studio, or the other way round.
-- **Retry with another model** when a model is overloaded or too slow.
-- **Per-model budgets.** Requests and tokens per minute and per day, so a free key is not burned by accident.
-- **History.** The last 500 edits with the changes highlighted, plus token and time totals.
-- **Mistakes dictionary.** What gets corrected most often, with an AI summary of the patterns.
-- **JSON export** of history and mistakes. Settings and the API key are never part of it.
+### Browser extension
 
-## Install
+```sh
+cd "extension for browsers"
+npm install
+npm run build
+```
 
-1. Download `fix-errors-ai.apk` from this repository's **Releases** page.
-2. Install it (see the Play Protect note below).
-3. Open the app, go to **Settings** and paste a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey).
-4. In **Settings**, tap **Open Accessibility settings** and turn on **Fix Errors AI**.
+1. Open `chrome://extensions/`, turn on **Developer mode**, click **Load unpacked** and pick `extension for browsers/.output/chrome-mv3`.
+2. Open the popup and paste a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey), or switch the provider to **LM Studio** and enter the server URL (default `http://localhost:1234`).
+3. Confirm the shortcuts at `chrome://extensions/shortcuts`.
+
+Select text on any page, then right-click → **AI Text Tools**, or press:
+
+| Shortcut | Action |
+|---|---|
+| `Alt+Shift+F` | Fix spelling and grammar now, using the auto-select setting |
+| `Alt+Shift+G` | Fix only the manually selected text now |
+| `Alt+Shift+A` | Reply Assist with optional conversation context |
+| `Alt+Shift+R` | Review panel: edit the result before applying |
+| `Alt+Shift+Esc` | Cancel the running request; your text stays untouched |
+
+### Windows and Android
+
+See [`windows-app/README.md`](windows-app/README.md) and [`android-app/README.md`](android-app/README.md).
+
+### Electron app (discontinued)
+
+```sh
+cd desktop-app
+npm install
+npm start          # development
+npm run build      # NSIS installer under dist/
+```
+
+Paste into the Compose tab or run selected text through a global shortcut. Each action can have its own hotkey, the layout fixer defaults to `Shift+Alt+L`, and the app can start hidden in the tray with Windows. Details in [`desktop-app/README.md`](desktop-app/README.md).
+
+## How it works
+
+```
+select text ──► background worker ──► Gemini API  or  LM Studio (localhost)
+                      │                              │
+                      ◄──────── result ──────────────┘
+                      ▼
+      content script replaces the selection, fires input/change events,
+      shows a toast, saves the entry to local history (last 500)
+```
+
+Requests carry a 30-second timeout. The content script handles `<input>`, `<textarea>` and `contenteditable` editors and fires the events frameworks like React and Vue listen for, so the page sees the change as if you typed it.
 
 <details>
-<summary><b>Google Play Protect blocks the installation</b></summary>
+<summary><b>Model limits and budgets</b></summary>
 
-<br/>
+Settings → Model limits has an **Enable custom budget limits** switch. New setups work without it; existing saved budgets stay enabled after an upgrade.
 
-The app needs the Accessibility permission to read and replace text in other apps. Play Protect blocks APKs that ask for it when they are opened from a browser, a messenger or a file manager, and it offers no "install anyway" button. Two ways around it:
+Gemini's input and output maximums load automatically with your API key. Google no longer publishes a universal free-tier table, so copy your project's active rates from [Google AI Studio](https://aistudio.google.com/rate-limit?timeRange=last-28-days) into the primary and fallback model profiles, or set smaller personal caps.
 
-- **Install from a computer.** Turn on USB debugging on the phone, connect it with a cable and run `adb install fix-errors-ai.apk`, or press Run in Android Studio.
-- **Pause Play Protect.** Play Store → your avatar → **Play Protect** → gear icon → turn off **Scan apps with Play Protect**. Install the APK, then turn scanning back on.
+When enabled, the extension enforces requests per minute and per day, input tokens per minute, an optional daily input-token cap, and per-request input and output caps. Reservations are saved before generation, so concurrent requests, retries, worker restarts and failed attempts cannot bypass them. Daily budgets reset at midnight Pacific time. Local models use a conservative text-size estimate; set their input cap below the loaded context window.
+
+Usage covers this extension in this browser only. Google quotas are shared across the project, so calls from other apps are not visible here.
 
 </details>
 
 <details>
-<summary><b>The Accessibility switch says "Restricted setting"</b></summary>
+<summary><b>Why <code>Alt+Shift+Esc</code> is different</b></summary>
 
-<br/>
-
-Android asks for this once for apps installed from a file.
-
-1. Try to turn the switch on once, so Android shows the restriction message.
-2. Open the app's **App info** (hold the app icon → App info).
-3. Tap the **⋮** menu in the top right corner and choose **Allow restricted settings**.
-4. Go back to Accessibility and turn the switch on.
+Chrome reserves `Esc` and will not bind it through `chrome.commands`, so the cancel shortcut is handled by the content script. It fires only while the page has focus, not from the address bar or another window, and it does not appear on the shortcuts page.
 
 </details>
 
 <details>
-<summary><b>Using LM Studio</b></summary>
+<summary><b>Repository layout</b></summary>
 
-<br/>
-
-On a phone, `localhost` is the phone itself. Enter the address of the computer that runs LM Studio on your Wi-Fi network, for example `http://192.168.1.20:1234`, and turn on **Serve on Local Network** in LM Studio.
+```
+extension for browsers/
+  wxt.config.ts       WXT-generated MV3 manifest and permissions
+  entrypoints/        Background service worker
+  public/             Popup, content script, icons, shared prompts and provider logic
+  store/              Chrome Web Store listing, privacy policy, permission rationale
+  test/               Mock AI server, test page and Playwright end-to-end run
+  zip-extension.sh    Builds the upload package
+windows-app/          Native Windows app (C#, WinUI 3) and its tests
+android-app/          Android app (Kotlin, Compose) and its tests
+desktop-app/          Discontinued Electron app
+landing-page/         Public site and hosted privacy policy for GitHub Pages
+.github/copilot-instructions.md   Architecture and data flow in depth
+```
 
 </details>
 
-The floating button does not appear in password fields, and some banking apps block it. A few apps hide their fields from Android: there the button can still appear while the keyboard is open, but it cannot read anything.
+<details>
+<summary><b>Publishing to the Chrome Web Store</b></summary>
+
+```sh
+cd "extension for browsers"
+npm run zip
+```
+
+The version comes from `manifest.json`; bump it and `package.json` before every upload, since the store rejects a package that is not newer than the published one. Listing copy, the privacy policy and the per-permission justifications live in [`extension for browsers/store/`](extension%20for%20browsers/store/), starting with `STORE_LISTING.md`.
+
+The privacy policy must be reachable at a public URL. Enable GitHub Pages for this repository (Settings → Pages → deploy from `main`, root) and the copy in [`landing-page/`](landing-page/) is served at `https://sanekxarcs.github.io/fix-errors-ai/landing-page/privacy.html`.
+
+</details>
+
+## Testing
+
+```sh
+cd "extension for browsers"
+npm test            # text replacement logic
+npm run test:env    # local mock AI server and a page with every editor type
+npm run test:e2e    # builds the extension and drives it with Playwright
+```
 
 ## Privacy
 
-- The text of a field is read only when you use the button. Nothing is watched or logged while you type.
-- Text is sent only to the provider you configured: Google Gemini, or your own LM Studio server.
-- With voice input on, the microphone records only between pressing and releasing the microphone button. The recording is kept in memory, sent to Gemini with your key, and not saved.
-- Settings, prompts, history and the mistakes dictionary stay on the phone.
+- Settings, prompts and history live on your device only: `chrome.storage.local` in the extension, `%LOCALAPPDATA%\FixErrorsAI` on Windows, app storage on Android.
+- Text you act on is sent only to the provider you configured: Google Gemini, or your own LM Studio server.
+- Nothing is collected, sold or shared. There are no servers in this project.
 
-## Build
+Full text: [`extension for browsers/store/PRIVACY_POLICY.md`](extension%20for%20browsers/store/PRIVACY_POLICY.md).
 
-Open the folder in Android Studio and press Run, or from a terminal:
+## Support the project
 
-```sh
-./gradlew assembleRelease     # app/build/outputs/apk/release/app-release.apk
-./gradlew testDebugUnitTest   # tests, also of the floating button itself, without a phone
-```
+Fix Errors AI is free, open source and built by one developer in their spare time. If it saves you time:
 
-The screenshots above are drawn from the real screens with sample data, without a phone:
+- ⭐ **[Star the repo on GitHub](https://github.com/SanekxArcs/fix-errors-ai)**: it's free and helps other people find the project.
+- ☕ **[Buy me a coffee](https://buymeacoffee.com/sanekxarcs)**: keeps the updates coming.
+- 🐛 **[Open an issue](https://github.com/SanekxArcs/fix-errors-ai/issues)** to report a bug or suggest a feature.
 
-```sh
-./gradlew testDebugUnitTest -Pscreenshots   # writes docs/screenshots/
-```
+<a href="https://buymeacoffee.com/sanekxarcs"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black" /></a>
 
-When the user folder has a space in its name, Robolectric keeps its files in the temp folder instead. To choose another one: `-Pscreenshots=C:/robolectric`.
+## Contributing
 
-Built with Android Gradle Plugin 9.5, Gradle 9.9 and Kotlin 2.4. Gradle runs on JDK 25, the one bundled with Android Studio, and downloads it by itself when it is missing.
+The Gemini model list and the default prompts are duplicated in `extension for browsers/constants.js`, `windows-app/src/FixErrors.Core/Catalog.cs` and `android-app/app/src/main/java/com/sanekxarcs/fixerrors/core/Constants.kt`. Update all of them when you change one. `.github/copilot-instructions.md` documents the architecture and data flow in more detail than this file.
 
-### Releases
+## License
 
-Pushing a tag builds the APK on GitHub Actions and attaches it to a new Release:
-
-```sh
-git tag v1.3.0
-git push origin v1.3.0
-```
-
-The tag sets the version: `v1.3.0` gives versionName 1.3.0 and versionCode 10300, so each release installs over the previous one. The app's **Settings → Updates** offers the new release to everyone who has the app; this only works while this repository is public. The full checklist is in [AGENTS.md](AGENTS.md).
-
-### Signing key
-
-Android only updates an app when the new APK is signed with the same key. That key is `release.p12` in this folder, with its password in `keystore.properties`. Both are ignored by git; GitHub Actions has a copy in the repository secrets. **Keep a backup of these two files.** Without them an update can only be installed after uninstalling the app, which deletes its history.
-
-A build started with Run in Android Studio is signed with a debug key instead. Uninstall it before installing a release APK.
-
-## Layout
-
-```
-app/src/main/java/com/sanekxarcs/fixerrors/
-  core/      Actions and prompts, layout fixer, text diff, mistakes dictionary
-  data/      Settings, history and budgets stored on the phone
-  ai/        Gemini and LM Studio requests, fallback, timeouts
-  service/   The accessibility service: floating button, microphone, reading and replacing text
-  ui/        The app screens and the panel that opens over other apps
-```
-
-The default actions, their prompts and the model list mirror `extension for browsers/public/constants.js` in the main repository. Update both when you change one.
+[MIT](LICENSE)

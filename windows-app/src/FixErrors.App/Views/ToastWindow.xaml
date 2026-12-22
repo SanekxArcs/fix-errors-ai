@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="FixErrorsAI.Views.ToastWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border x:Name="Root"
+            HorizontalAlignment="Left" VerticalAlignment="Top"
+            MaxWidth="460" MinWidth="200"
+            Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+            BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
+            BorderThickness="1" CornerRadius="8" Padding="14,12">
+        <StackPanel Spacing="10">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid Width="20" Height="20" VerticalAlignment="Top" Margin="0,1,0,0">
+                    <ProgressRing x:Name="Spinner" Width="18" Height="18" IsActive="False" Visibility="Collapsed" />
+                    <FontIcon x:Name="Icon" FontSize="16" Glyph="&#xE946;" />
+                </Grid>
+                <TextBlock x:Name="Message" Grid.Column="1" TextWrapping="Wrap" VerticalAlignment="Center"
+                           IsTextSelectionEnabled="False" />
+            </Grid>
+            <!-- Voice recording: a live level wave and the time so far. -->
+            <Grid x:Name="VoicePanel" ColumnSpacing="10" Visibility="Collapsed" Height="26">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel x:Name="Wave" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" HorizontalAlignment="Left" />
+                <TextBlock x:Name="Clock" Grid.Column="1" Text="0:00" VerticalAlignment="Center" MinWidth="36" TextAlignment="Right"
+                           FontFamily="Cascadia Mono, Consolas" />
+            </Grid>
+            <StackPanel x:Name="Buttons" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Visibility="Collapsed" />
+        </StackPanel>
+    </Border>
+</Window>

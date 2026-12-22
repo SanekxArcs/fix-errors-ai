@@ -1,15 +1,9 @@
-.gradle/
-build/
-local.properties
-.idea/
-*.iml
-.kotlin/
-captures/
-.externalNativeBuild/
-.cxx/
+desktop-app/node_modules
+desktop-app/dist
+desktop-app/build
 
-# Signing key and its passwords: never commit these.
-keystore.properties
-*.p12
-*.jks
-*.keystore
+# Chrome Web Store upload packages built by zip-extension.sh
+extension for browsers/*.zip
+
+# Generated store screenshots, raw captures and promo video intermediates
+.artifacts/
