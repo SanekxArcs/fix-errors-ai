@@ -29,6 +29,9 @@ class CoreTest {
     fun surroundingQuotesAreStripped() {
         assertEquals("text", TextOps.stripSurroundingQuotes("\"text\""))
         assertEquals("it's", TextOps.stripSurroundingQuotes("it's"))
+        // Quotes that belong to the text stay.
+        assertEquals("\"Yes\" or \"No\"", TextOps.stripSurroundingQuotes("\"Yes\" or \"No\""))
+        assertEquals("\"Hello\"", TextOps.stripSurroundingQuotes("\"Hello\"", " \"Helo\" "))
     }
 
     @Test

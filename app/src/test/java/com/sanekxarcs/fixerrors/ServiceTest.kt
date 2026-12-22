@@ -1,0 +1,225 @@
+package com.sanekxarcs.fixerrors
+
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Rect
+import android.os.Looper
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
+import com.sanekxarcs.fixerrors.core.Actions
+import com.sanekxarcs.fixerrors.data.Settings
+import com.sanekxarcs.fixerrors.data.Store
+import com.sanekxarcs.fixerrors.service.FixAccessibilityService
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowWindowManagerImpl
+import java.time.Duration
+
+/** The floating button from the outside: what appears on the screen and what ends up in the field. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w412dp-h892dp-420dpi")
+class ServiceTest {
+    private lateinit var controller: ServiceController<FixAccessibilityService>
+    private lateinit var service: FixAccessibilityService
+    private var focus: AccessibilityNodeInfo? = null
+
+    @Before
+    fun start() {
+        Store.init(ApplicationProvider.getApplicationContext())
+        Store.settings = Settings()
+        controller = Robolectric.buildService(FixAccessibilityService::class.java).create()
+        service = controller.get()
+        service.inputFocus = { focus }
+        // What the system calls when the service is switched on.
+        FixAccessibilityService::class.java.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+        pass(1000)
+    }
+
+    @After
+    fun stop() {
+        controller.destroy()
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+
+    /** Lets time pass. History is written on another thread, so give that a moment too. */
+    private fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+
+    private fun waitUntil(what: String, condition: () -> Boolean) {
+        repeat(100) {
+            if (condition()) return
+            Thread.sleep(10)
+            pass(50)
+        }
+        throw AssertionError("Never happened: $what. On the screen: ${messages()}")
+    }
+
+    private fun views(): List<View> =
+        Shadow.extract<ShadowWindowManagerImpl>(service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).views
+
+    private fun button(): View? = views().firstOrNull { it.contentDescription?.startsWith("Fix Errors AI") == true }
+
+    private fun allViews(view: View): List<View> =
+        listOf(view) + ((view as? android.view.ViewGroup)?.let { group -> (0 until group.childCount).flatMap { allViews(group.getChildAt(it)) } } ?: emptyList())
+
+    private fun messages(): List<String> = views().flatMap(::allViews).filterIsInstance<TextView>().map { it.text.toString() }
+
+    private fun clipboard(): String? =
+        (service.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString()
+
+    private fun event() {
+        service.onAccessibilityEvent(AccessibilityEvent(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+        pass(1000)
+    }
+
+    private fun touch(view: View, action: Int, x: Float = 10f, y: Float = 10f) {
+        val event = MotionEvent.obtain(0, 0, action, x, y, 0)
+        view.dispatchTouchEvent(event)
+        event.recycle()
+    }
+
+    /** A text field of another app. `accepts` is asked before a change is taken over. */
+    private fun field(text: String, accepts: (Int) -> Boolean = { true }): AccessibilityNodeInfo {
+        val node = AccessibilityNodeInfo()
+        node.packageName = "com.example.chat"
+        node.isEditable = true
+        node.text = text
+        node.setTextSelection(text.length, text.length)
+        shadowOf(node).setRefreshReturnValue(true)
+        shadowOf(node).setOnPerformActionListener { action, arguments ->
+            if (accepts(action)) {
+                when (action) {
+                    AccessibilityNodeInfo.ACTION_SET_TEXT ->
+                        node.text = arguments.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)
+                    AccessibilityNodeInfo.ACTION_SET_SELECTION -> node.setTextSelection(
+                        arguments.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT),
+                        arguments.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT),
+                    )
+                    AccessibilityNodeInfo.ACTION_PASTE ->
+                        node.text = node.text.toString().replaceRange(node.textSelectionStart, node.textSelectionEnd, clipboard().orEmpty())
+                }
+            }
+            true
+        }
+        return node
+    }
+
+    private fun keyboard(height: Int) {
+        val window = AccessibilityWindowInfo()
+        shadowOf(window).setType(AccessibilityWindowInfo.TYPE_INPUT_METHOD)
+        shadowOf(window).setBoundsInScreen(Rect(0, 2340 - height, 1080, 2340))
+        shadowOf(service).setWindows(listOf(window))
+    }
+
+    /** Holds the button and picks the keyboard layout fix, the one action that needs no network. */
+    private fun fixLayout() {
+        val button = button()!!
+        touch(button, MotionEvent.ACTION_DOWN)
+        pass(1000)
+        touch(button, MotionEvent.ACTION_UP)
+        service.runOnTarget(Actions.TRANSLIT, "")
+        pass(300)
+    }
+
+    // ── The button ───────────────────────────────────────────────────────────
+
+    @Test
+    fun buttonFollowsTheTextField() {
+        assertNull(button())
+        focus = field("text")
+        event()
+        assertNotNull(button())
+        focus = null
+        event()
+        assertNull(button())
+    }
+
+    @Test
+    fun buttonAppearsWhileEventsKeepComing() {
+        focus = field("text")
+        repeat(10) {
+            service.onAccessibilityEvent(AccessibilityEvent(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED))
+            pass(100)
+        }
+        assertNotNull(button())
+    }
+
+    @Test
+    fun openKeyboardIsEnough() {
+        keyboard(height = 900)
+        event()
+        assertNotNull(button())
+        // The strip shown with a hardware keyboard is not an open keyboard.
+        keyboard(height = 60)
+        event()
+        assertNull(button())
+    }
+
+    @Test
+    fun noButtonForPasswords() {
+        focus = field("secret").apply { isPassword = true }
+        keyboard(height = 900)
+        event()
+        assertNull(button())
+
+        // The focus is not reported, but the password field is on the screen.
+        focus = null
+        val root = AccessibilityNodeInfo().apply { packageName = "com.example.bank" }
+        shadowOf(root).addChild(field("").apply { isPassword = true; isVisibleToUser = true })
+        shadowOf(service).setRootInActiveWindow(root)
+        event()
+        assertNull(button())
+    }
+
+    // ── Replacing text ───────────────────────────────────────────────────────
+
+    @Test
+    fun textIsReplacedInTheField() {
+        val field = field("ghbdsn")
+        focus = field
+        event()
+        fixLayout()
+        waitUntil("the text was replaced") { field.text.toString() == "привіт" }
+        waitUntil("the message") { messages().any { it.contains("Layout fixed!") } }
+    }
+
+    @Test
+    fun fieldThatIgnoresSetTextGetsAPaste() {
+        val field = field("ghbdsn") { it != AccessibilityNodeInfo.ACTION_SET_TEXT }
+        focus = field
+        event()
+        fixLayout()
+        waitUntil("the text was pasted") { field.text.toString() == "привіт" }
+        waitUntil("the message") { messages().any { it.contains("Layout fixed!") } }
+    }
+
+    @Test
+    fun fieldThatIgnoresEverythingIsReportedAndTheResultIsCopied() {
+        val field = field("ghbdsn") { false }
+        focus = field
+        event()
+        fixLayout()
+        waitUntil("the error") { messages().any { it.contains("did not accept") } }
+        assertEquals("ghbdsn", field.text.toString())
+        assertEquals("привіт", clipboard())
+        assertTrue(messages().none { it.contains("Layout fixed!") })
+    }
+}

@@ -3,6 +3,7 @@ package com.sanekxarcs.fixerrors.service
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -19,6 +20,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -41,7 +43,10 @@ import com.sanekxarcs.fixerrors.ai.AiClient
 import com.sanekxarcs.fixerrors.ai.ModelOverride
 import com.sanekxarcs.fixerrors.ai.Processor
 import com.sanekxarcs.fixerrors.core.Actions
+import com.sanekxarcs.fixerrors.core.ButtonRules
+import com.sanekxarcs.fixerrors.core.FieldState
 import com.sanekxarcs.fixerrors.core.TextOps
+import com.sanekxarcs.fixerrors.core.TextOps.Written
 import com.sanekxarcs.fixerrors.data.Settings
 import com.sanekxarcs.fixerrors.data.Store
 import com.sanekxarcs.fixerrors.data.Tokens
@@ -51,11 +56,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 /**
@@ -104,6 +111,7 @@ class FixAccessibilityService : AccessibilityService() {
     private var bubbleSpinner: ProgressBar? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var shownLook: ButtonLook? = null
+    private var bubbleShownAt = 0L
     private var pill: View? = null
 
     private var mic: FrameLayout? = null
@@ -151,8 +159,7 @@ class FixAccessibilityService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // After a rotation the old position can be outside the screen. Rebuilding the button puts it back.
-        if (!recorder.isRecording) hideBubble()
+        placeBubble()
         scheduleFocusCheck()
     }
 
@@ -182,9 +189,12 @@ class FixAccessibilityService : AccessibilityService() {
     private fun isTextField(node: AccessibilityNodeInfo): Boolean =
         node.isEditable || node.actionList.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)
 
+    /** Replaced in tests, where there is no system to ask. */
+    internal var inputFocus: () -> AccessibilityNodeInfo? = { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }
+
     /** The focused text field, or whatever else has the focus when no text field does. */
     private fun focusedNode(): AccessibilityNodeInfo? {
-        val focused = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+        val focused = runCatching { inputFocus() }.getOrNull()
         if (focused != null && isTextField(focused)) return focused
         // The system-wide search can miss a field that the active window does know about.
         val inWindow = runCatching { rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
@@ -202,13 +212,39 @@ class FixAccessibilityService : AccessibilityService() {
         }
     }.getOrDefault(false)
 
+    /** Looks through the screen for a password field. Stops after a few hundred elements to stay quick. */
+    private fun passwordOnScreen(): Boolean = runCatching {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        rootInActiveWindow?.let(queue::add)
+        var seen = 0
+        while (queue.isNotEmpty() && seen < 300) {
+            val node = queue.removeFirst()
+            seen++
+            if (node.isPassword && node.isVisibleToUser) return@runCatching true
+            for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
+        }
+        false
+    }.getOrDefault(false)
+
     private fun checkFocus() {
         if (instance !== this) return
+        // Android can take the window away without telling. Then the button only looks shown from here.
+        val lost = bubble?.let { !it.isAttachedToWindow && SystemClock.uptimeMillis() - bubbleShownAt > 1000 } == true
+        if (lost && !recorder.isRecording) hideBubble()
         val node = focusedNode()
+        val textField = node != null && isTextField(node)
+        val keyboard = !textField && keyboardOpen()
         val app = node?.packageName ?: runCatching { rootInActiveWindow?.packageName }.getOrNull()
-        val allowed = node?.isPassword != true && app?.toString() != packageName
-        // An open keyboard is enough: some apps do not report their text field, or report it late.
-        val wanted = allowed && ((node != null && isTextField(node)) || keyboardOpen())
+        val wanted = ButtonRules.shouldShow(
+            FieldState(
+                textField = textField,
+                // Without a readable field, a password field anywhere on the screen counts.
+                password = node?.isPassword == true || (keyboard && passwordOnScreen()),
+                keyboardOpen = keyboard,
+                ownApp = app?.toString() == packageName,
+                screenLocked = keyboard && (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked,
+            )
+        )
         val busy = job?.isActive == true || voiceJob?.isActive == true || recorder.isRecording
         if (wanted && Store.settings.bubbleEnabled) {
             // A changed size, shape, icon or voice switch takes effect straight away.
@@ -317,12 +353,8 @@ class FixAccessibilityService : AccessibilityService() {
         }
         view.addView(spinner, FrameLayout.LayoutParams(size, size))
 
-        val metrics = resources.displayMetrics
         val params = overlayParams(size)
-        val savedX = Store.bubbleX
-        val savedY = Store.bubbleY
-        params.x = (if (savedX >= 0) savedX else metrics.widthPixels - size - dp(10)).coerceIn(0, maxOf(0, metrics.widthPixels - size))
-        params.y = (if (savedY >= 0) savedY else (metrics.heightPixels * 0.36f).toInt()).coerceIn(0, maxOf(0, metrics.heightPixels - size))
+        moveToSavedPlace(params)
 
         var downRawX = 0f
         var downRawY = 0f
@@ -379,12 +411,31 @@ class FixAccessibilityService : AccessibilityService() {
 
         if (runCatching { windowManager.addView(view, params) }.isSuccess) {
             bubble = view
+            bubbleShownAt = SystemClock.uptimeMillis()
             bubbleSpinner = spinner
             bubbleParams = params
             shownLook = look
             setWorking(job?.isActive == true || voiceJob?.isActive == true)
             if (look.voice) showMic(look, size)
         }
+    }
+
+    /** Where the button was left, or as close to it as the screen allows. */
+    private fun moveToSavedPlace(params: WindowManager.LayoutParams) {
+        val metrics = resources.displayMetrics
+        val savedX = Store.bubbleX
+        val savedY = Store.bubbleY
+        params.x = (if (savedX >= 0) savedX else metrics.widthPixels - params.width - dp(10)).coerceIn(0, maxOf(0, metrics.widthPixels - params.width))
+        params.y = (if (savedY >= 0) savedY else (metrics.heightPixels * 0.36f).toInt()).coerceIn(0, maxOf(0, metrics.heightPixels - params.height))
+    }
+
+    /** After a rotation the old position can be outside the screen. Moves the button without interrupting what it is doing. */
+    private fun placeBubble() {
+        val view = bubble ?: return
+        val params = bubbleParams ?: return
+        moveToSavedPlace(params)
+        runCatching { windowManager.updateViewLayout(view, params) }
+        placeMic()
     }
 
     private fun hideBubble() {
@@ -511,13 +562,17 @@ class FixAccessibilityService : AccessibilityService() {
             setWorking(true)
             showPill("Writing down what you said…", Look.Kind.WORKING, 0)
             val startedAt = System.currentTimeMillis()
+            var writing = false
             try {
                 val result = AiClient.transcribe(wav, settings, settings.voiceFixGrammar)
                 ensureActive()
                 if (result.text.isBlank()) showPill("No speech was heard.", Look.Kind.INFO, 3500)
-                else typeSpoken(result.text, result.tokens, System.currentTimeMillis() - startedAt)
+                else {
+                    writing = true
+                    withContext(NonCancellable) { typeSpoken(result.text, result.tokens, System.currentTimeMillis() - startedAt) }
+                }
             } catch (error: CancellationException) {
-                if (voiceJob === mine) showPill("Cancelled — nothing was typed.", Look.Kind.INFO, 3000)
+                if (voiceJob === mine && !writing) showPill("Cancelled — nothing was typed.", Look.Kind.INFO, 3000)
                 throw error
             } catch (error: Exception) {
                 failedVoice = wav
@@ -555,8 +610,8 @@ class FixAccessibilityService : AccessibilityService() {
                 start = current.length
                 end = current.length
             }
-            val (piece, updated) = TextOps.insertAt(current, start, end, spoken)
-            if (!writeField(node, updated, start, end, piece)) error = "this field did not accept the text."
+            val (piece, _) = TextOps.insertAt(current, start, end, spoken)
+            error = writeField(node, current, start, end, piece)
         }
         Processor.record("", spoken, Actions.VOICE, error == null, error, tokens, responseTimeMs)
         if (error == null) {
@@ -780,6 +835,8 @@ class FixAccessibilityService : AccessibilityService() {
         val launched = scope.launch(start = CoroutineStart.LAZY) {
             val mine = coroutineContext[Job]
             setWorking(true)
+            // From here on a tap no longer cancels: half a replacement would be worse than a whole one.
+            var writing = false
             try {
                 if (action != Actions.TRANSLIT) {
                     showPill("Waiting for ${AiClient.firstProviderName(Store.settings, override)}…", Look.Kind.WORKING, 0)
@@ -789,10 +846,11 @@ class FixAccessibilityService : AccessibilityService() {
                 }
                 // A cancel that arrived with the answer still means "leave my text alone".
                 ensureActive()
-                finish(target, generated.text, action, generated.tokens, generated.responseTimeMs, target.original)
+                writing = true
+                withContext(NonCancellable) { finish(target, generated.text, action, generated.tokens, generated.responseTimeMs, target.original) }
             } catch (error: CancellationException) {
-                // Quiet when a newer request replaced this one.
-                if (job === mine) showPill("Cancelled — your text was left unchanged.", Look.Kind.INFO, 3000)
+                // Quiet when a newer request replaced this one, and when the text is already in the field.
+                if (job === mine && !writing) showPill("Cancelled — your text was left unchanged.", Look.Kind.INFO, 3000)
                 throw error
             } catch (error: Exception) {
                 pendingRetry = PendingRetry(target, action, context)
@@ -824,7 +882,7 @@ class FixAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun applyText(target: FieldTarget, fixed: String): ApplyOutcome {
+    private suspend fun applyText(target: FieldTarget, fixed: String): ApplyOutcome {
         val node = target.node
         if (!runCatching { node.refresh() }.getOrDefault(false)) return ApplyOutcome(false, "the text field is no longer available.")
         val current = fieldText(node)
@@ -840,37 +898,60 @@ class FixAccessibilityService : AccessibilityService() {
             start = first
             end = first + target.original.length
         }
-        val updated = current.substring(0, start) + fixed + current.substring(end)
-        if (!writeField(node, updated, start, end, fixed)) return ApplyOutcome(false, "this field did not accept the text.")
-        return ApplyOutcome(true)
+        val error = writeField(node, current, start, end, fixed)
+        return ApplyOutcome(error == null, error)
     }
 
-    /** Replaces `start..end` of the field with `piece`. `updated` is the whole text afterwards. */
-    private fun writeField(node: AccessibilityNodeInfo, updated: String, start: Int, end: Int, piece: String): Boolean {
+    /**
+     * Replaces `start..end` of the field, which holds `current`, with `piece`.
+     * Returns null when the field took it, or what went wrong.
+     */
+    private suspend fun writeField(node: AccessibilityNodeInfo, current: String, start: Int, end: Int, piece: String): String? {
+        val updated = current.substring(0, start) + piece + current.substring(end)
+        // Nothing to change: leave the field, and any formatting in it, alone.
+        if (updated == current) return null
         val arguments = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, updated)
         }
-        var replaced = runCatching { node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments) }.getOrDefault(false)
-        if (!replaced) {
-            // Some fields refuse "set text" but accept a paste over a selection.
+        var written = Written.NO
+        if (runCatching { node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments) }.getOrDefault(false)) {
+            written = awaitWritten(node, current, updated)
+        }
+        if (written == Written.NO) {
+            // Some fields refuse "set text", or say yes and ignore it, but accept a paste over a selection.
             val selection = Bundle().apply {
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start)
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, end)
             }
-            val selected = runCatching { node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection) }.getOrDefault(false)
-            if (selected) {
+            if (runCatching { node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection) }.getOrDefault(false)) {
                 copyToClipboard(piece)
-                replaced = runCatching { node.performAction(AccessibilityNodeInfo.ACTION_PASTE) }.getOrDefault(false)
+                if (runCatching { node.performAction(AccessibilityNodeInfo.ACTION_PASTE) }.getOrDefault(false)) {
+                    written = awaitWritten(node, current, updated)
+                }
             }
         }
-        if (!replaced) return false
+        if (written == Written.NO) return "this field did not accept the text."
+        if (written == Written.PARTLY) return "only a part of the text fits in this field."
         // Leave the cursor at the end of what was written.
         val cursor = Bundle().apply {
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start + piece.length)
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, start + piece.length)
         }
         runCatching { node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, cursor) }
-        return true
+        return null
+    }
+
+    /** Reads the field back until the new text is there. Some apps answer "done" and change nothing. */
+    private suspend fun awaitWritten(node: AccessibilityNodeInfo, before: String, wanted: String): Written {
+        var result = Written.NO
+        repeat(10) {
+            // A field that is gone cannot be checked. It said yes, so believe it.
+            if (!runCatching { node.refresh() }.getOrDefault(false)) return Written.YES
+            result = TextOps.checkWritten(before, wanted, fieldText(node))
+            if (result == Written.YES) return result
+            delay(100)
+        }
+        return result
     }
 
     private fun copyToClipboard(text: String) {

@@ -1,6 +1,7 @@
 package com.sanekxarcs.fixerrors.data
 
 import com.sanekxarcs.fixerrors.core.CorrectionExample
+import com.sanekxarcs.fixerrors.core.DEFAULT_GEMINI_FALLBACK_MODEL
 import com.sanekxarcs.fixerrors.core.DEFAULT_GEMINI_MODEL
 import com.sanekxarcs.fixerrors.core.DEFAULT_LM_STUDIO_URL
 import com.sanekxarcs.fixerrors.core.DEFAULT_REQUEST_TIMEOUT_SECONDS
@@ -16,7 +17,7 @@ data class Settings(
     val aiProvider: String = "gemini",
     val geminiApiKey: String = "",
     val geminiModel: String = DEFAULT_GEMINI_MODEL,
-    val geminiFallbackModel: String = DEFAULT_GEMINI_MODEL,
+    val geminiFallbackModel: String = DEFAULT_GEMINI_FALLBACK_MODEL,
     val fallbackProvider: String = "none",
     val lmStudioUrl: String = DEFAULT_LM_STUDIO_URL,
     val lmStudioModel: String = "",

@@ -115,11 +115,11 @@ object ModelLimits {
         limits
     }
 
-    /** After a 429 from the provider: leave the model alone for a while. */
+    /** After a 429 from the provider: leave the model alone for as long as it asks (60 seconds when it does not say). */
     suspend fun rememberCooldown(key: String, seconds: Double) = lock.withLock {
         val all = Store.modelUsage.toMutableMap()
         val usage = currentUsage(all[key])
-        usage.cooldownUntil = max(usage.cooldownUntil, System.currentTimeMillis() + (max(60.0, seconds) * 1000).toLong())
+        usage.cooldownUntil = max(usage.cooldownUntil, System.currentTimeMillis() + (max(1.0, seconds) * 1000).toLong())
         all[key] = usage
         Store.modelUsage = all
     }

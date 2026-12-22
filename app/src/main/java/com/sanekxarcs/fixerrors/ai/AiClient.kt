@@ -36,6 +36,9 @@ class AiResult(val text: String, val tokens: Tokens?)
 /** One provider attempt took longer than the configured timeout. Retryable. */
 class RequestTimeoutException(message: String) : Exception(message)
 
+/** A failed request. `retryable`: another model, or the same one a little later, may well work. */
+class AiException(message: String, val retryable: Boolean) : Exception(message)
+
 /** Where one request is sent. */
 data class AiTarget(val provider: String, val model: String, val url: String = "") {
     val displayName: String get() = if (provider == "lmstudio") "LM Studio" else "Gemini"
@@ -54,6 +57,8 @@ sealed interface ModelOverride {
 object AiClient {
     private const val GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
     private val MODEL_ID = Regex("^[a-zA-Z0-9._-]+$")
+    private const val LOCAL_CONNECT_MS = 4_000L
+    private const val GEMINI_CONNECT_MS = 15_000L
     private const val NO_SPEECH = "[no speech]"
     private val THINK_BLOCK = Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE)
 
@@ -152,14 +157,21 @@ object AiClient {
             } catch (fallbackError: CancellationException) {
                 throw fallbackError
             } catch (fallbackError: Exception) {
-                throw Exception("Primary: ${error.message} Fallback: ${fallbackError.message}")
+                throw AiException("Primary: ${error.message} Fallback: ${fallbackError.message}", isRetryable(error) || isRetryable(fallbackError))
             }
         }
     }
 
-    /** A capacity problem or a timeout: worth offering "retry with another model". */
-    fun isRetryable(error: Throwable): Boolean =
-        error is RequestTimeoutException || TextOps.isCapacityError(error.message)
+    /** A capacity problem, a used-up quota or a timeout: worth offering "retry with another model". */
+    fun isRetryable(error: Throwable): Boolean = when (error) {
+        is RequestTimeoutException, is ModelLimitException -> true
+        is AiException -> error.retryable
+        else -> TextOps.isCapacityError(error.message)
+    }
+
+    /** Too many requests, or trouble on the provider's side. */
+    private fun httpFailure(response: HttpResult, message: String) =
+        AiException(message, response.code == 429 || response.code >= 500 || TextOps.isCapacityError(message))
 
     private fun buildPrompt(action: String, text: String, context: String): String {
         if (action == Actions.AI_PROMPT) return text
@@ -171,7 +183,7 @@ object AiClient {
         return "$template\n\nText: \"$text\""
     }
 
-    private suspend fun http(url: String, body: String?, timeoutMs: Long): HttpResult = coroutineScope {
+    private suspend fun http(url: String, body: String?, timeoutMs: Long, geminiKey: String? = null): HttpResult = coroutineScope {
         val connection = URL(url).openConnection() as HttpURLConnection
         // Blocking socket calls ignore coroutine cancellation; closing the
         // connection is what actually interrupts them.
@@ -181,8 +193,11 @@ object AiClient {
         try {
             withContext(Dispatchers.IO) {
                 try {
-                    connection.connectTimeout = timeoutMs.toInt()
+                    // A server that is not there (LM Studio away from home) should not use up the whole timeout.
+                    connection.connectTimeout = minOf(timeoutMs, if (geminiKey == null) LOCAL_CONNECT_MS else GEMINI_CONNECT_MS).toInt()
                     connection.readTimeout = timeoutMs.toInt()
+                    // A header, not a part of the address: addresses end up in error messages and logs.
+                    if (geminiKey != null) connection.setRequestProperty("x-goog-api-key", geminiKey)
                     if (body != null) {
                         connection.requestMethod = "POST"
                         connection.doOutput = true
@@ -206,7 +221,7 @@ object AiClient {
 
     private fun networkMessage(url: String, error: IOException): String {
         val host = runCatching { URL(url).host }.getOrNull() ?: "the server"
-        return "Could not reach $host (${error.message ?: error.javaClass.simpleName}). Check your internet connection."
+        return "Could not reach $host (${error.message ?: error.javaClass.simpleName}). ${if (url.startsWith(GEMINI_BASE)) "Check your internet connection." else "Check that LM Studio is running and that the phone is on the same network."}"
     }
 
     private fun retrySeconds(response: HttpResult): Double {
@@ -232,7 +247,7 @@ object AiClient {
     suspend fun geminiCaps(model: String, apiKey: String, timeoutMs: Long = 30_000): ModelCaps {
         if (!MODEL_ID.matches(model)) throw Exception("Choose a valid Gemini model.")
         capsCache[model]?.let { if (System.currentTimeMillis() - it.at < 600_000) return it.caps }
-        val response = http("$GEMINI_BASE/$model?key=$apiKey", null, timeoutMs)
+        val response = http("$GEMINI_BASE/$model", null, timeoutMs, apiKey)
         if (!response.ok) {
             if (response.code == 429) ModelLimits.rememberCooldown(ModelLimits.key("gemini", model), retrySeconds(response))
             throw Exception(response.errorMessage ?: "Could not check this model's token limits. No text-generation request was sent.")
@@ -262,7 +277,7 @@ object AiClient {
     private fun JSONObject.intOrNull(name: String): Int? = if (has(name) && !isNull(name)) optInt(name) else null
 
     private suspend fun callGemini(text: String, apiKey: String, action: String, model: String, context: String, timeoutMs: Long): AiResult =
-        geminiGenerate(JSONArray().put(JSONObject().put("text", buildPrompt(action, text, context))), apiKey, model, timeoutMs)
+        geminiGenerate(JSONArray().put(JSONObject().put("text", buildPrompt(action, text, context))), apiKey, model, timeoutMs, text)
 
     /**
      * Writes down a voice recording (16-bit WAV) with Gemini, which reads audio
@@ -286,38 +301,44 @@ object AiClient {
             .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "audio/wav").put("data", Base64.getEncoder().encodeToString(wav))))
         val timeoutMs = timeoutMs(settings)
         val result = try {
-            withTimeout(timeoutMs) { geminiGenerate(parts, settings.geminiApiKey.trim(), model, timeoutMs) }
+            withTimeout(timeoutMs) { geminiGenerate(parts, settings.geminiApiKey.trim(), model, timeoutMs, "") }
         } catch (error: TimeoutCancellationException) {
             throw RequestTimeoutException("Gemini ($model) did not respond within ${(timeoutMs / 1000.0).roundToInt()} seconds. Nothing was typed.")
         }
         return if (result.text.contains(NO_SPEECH)) AiResult("", result.tokens) else result
     }
 
-    private suspend fun geminiGenerate(parts: JSONArray, apiKey: String, model: String, timeoutMs: Long): AiResult {
+    /** @param original the user's text, or "" when there is none (dictation). */
+    private suspend fun geminiGenerate(parts: JSONArray, apiKey: String, model: String, timeoutMs: Long, original: String): AiResult {
         if (!MODEL_ID.matches(model)) throw Exception("Choose a valid Gemini model.")
         val quotaKey = ModelLimits.key("gemini", model)
         ModelLimits.checkAvailability(quotaKey)
-        val caps = geminiCaps(model, apiKey, timeoutMs)
         val contents = JSONArray().put(JSONObject().put("parts", parts))
+        val request = JSONObject().put("contents", contents)
 
-        val countResponse = http("$GEMINI_BASE/$model:countTokens?key=$apiKey", JSONObject().put("contents", contents).toString(), timeoutMs)
-        if (!countResponse.ok) {
-            if (countResponse.code == 429) ModelLimits.rememberCooldown(quotaKey, retrySeconds(countResponse))
-            throw Exception(countResponse.errorMessage ?: "Could not count tokens. No text-generation request was sent.")
+        if (ModelLimits.budgetsEnabled()) {
+            // Budgets need the exact token count first. That sends the content twice, so only then.
+            val caps = geminiCaps(model, apiKey, timeoutMs)
+            val countResponse = http("$GEMINI_BASE/$model:countTokens", JSONObject().put("contents", contents).toString(), timeoutMs, apiKey)
+            if (!countResponse.ok) {
+                if (countResponse.code == 429) ModelLimits.rememberCooldown(quotaKey, retrySeconds(countResponse))
+                throw httpFailure(countResponse, countResponse.errorMessage ?: "Could not count tokens. No text-generation request was sent.")
+            }
+            val totalTokens = countResponse.json?.optLong("totalTokens", -1L) ?: -1L
+            val limits = ModelLimits.reserve(quotaKey, totalTokens, caps)
+            request.put("generationConfig", JSONObject().put("maxOutputTokens", limits.maxOutputTokens))
         }
-        val totalTokens = countResponse.json?.optLong("totalTokens", -1L) ?: -1L
-        val limits = ModelLimits.reserve(quotaKey, totalTokens, caps)
 
-        val request = JSONObject()
-            .put("contents", contents)
-            .put("generationConfig", JSONObject().put("maxOutputTokens", limits.maxOutputTokens))
-        val response = http("$GEMINI_BASE/$model:generateContent?key=$apiKey", request.toString(), timeoutMs)
+        val response = http("$GEMINI_BASE/$model:generateContent", request.toString(), timeoutMs, apiKey)
         if (!response.ok) {
             if (response.code == 429) ModelLimits.rememberCooldown(quotaKey, retrySeconds(response))
-            throw Exception(response.errorMessage ?: response.statusText.ifBlank { "Gemini request failed (HTTP ${response.code})." })
+            throw httpFailure(response, response.errorMessage ?: response.statusText.ifBlank { "Gemini request failed (HTTP ${response.code})." })
         }
+        return readGemini(response.json ?: throw Exception("Gemini returned an unreadable answer. Your text is unchanged."), original)
+    }
 
-        val data = response.json ?: throw Exception("Gemini returned an unreadable answer. Your text is unchanged.")
+    /** The answer of a generateContent response. An answer that was cut short is an error: it would replace the text with a part of it. */
+    internal fun readGemini(data: JSONObject, original: String): AiResult {
         val candidate = data.optJSONArray("candidates")?.optJSONObject(0)
         // Thinking models can return thought parts; only the answer parts are text to paste.
         val answerParts = candidate?.optJSONObject("content")?.optJSONArray("parts")
@@ -330,10 +351,17 @@ object AiClient {
             }
         }
         if (answer.isBlank()) throw Exception(emptyGeminiReason(data, candidate))
+        val finish = candidate?.optString("finishReason").orEmpty()
+        if (finish == "MAX_TOKENS") {
+            throw AiException("The answer was cut off at the output limit, so it was not used. Shorten the text, raise the output limit in Settings → Model limits, or try another model.", true)
+        }
+        if (finish !in COMPLETE) throw AiException("Gemini stopped before the end of the answer ($finish), so it was not used.", true)
         val usage = data.optJSONObject("usageMetadata") ?: JSONObject()
         val tokens = Tokens(usage.intOrNull("promptTokenCount"), usage.intOrNull("candidatesTokenCount"), usage.intOrNull("totalTokenCount"))
-        return AiResult(TextOps.stripSurroundingQuotes(answer.toString().trim()), tokens)
+        return AiResult(TextOps.stripSurroundingQuotes(answer.toString().trim(), original), tokens)
     }
+
+    private val COMPLETE = setOf("", "STOP", "FINISH_REASON_UNSPECIFIED")
 
     private suspend fun callLmStudio(text: String, baseUrl: String, model: String, action: String, context: String, timeoutMs: Long): AiResult {
         val prompt = buildPrompt(action, text, context)
@@ -353,25 +381,34 @@ object AiClient {
         val response = http(url, request.toString(), timeoutMs)
         if (!response.ok) {
             if (response.code == 429) ModelLimits.rememberCooldown(quotaKey, retrySeconds(response))
-            throw Exception(response.errorMessage ?: "LM Studio error: ${response.statusText.ifBlank { "HTTP ${response.code}" }}")
+            throw httpFailure(response, response.errorMessage ?: "LM Studio error: ${response.statusText.ifBlank { "HTTP ${response.code}" }}")
         }
 
-        val data = response.json ?: throw Exception("LM Studio returned an unreadable answer.")
+        return readLmStudio(response.json ?: throw Exception("LM Studio returned an unreadable answer."), text)
+    }
+
+    /** The answer of a chat completion. As with Gemini, a cut-off answer is an error. */
+    internal fun readLmStudio(data: JSONObject, original: String): AiResult {
         val choice = data.optJSONArray("choices")?.optJSONObject(0)
         val content = (choice?.optJSONObject("message")?.opt("content") as? String).orEmpty()
         // Reasoning models may prefix their answer with a <think> block.
-        val answer = THINK_BLOCK.replace(content, "")
+        val answer = THINK_BLOCK.replace(content, "").trim()
+        val cutOff = choice?.optString("finish_reason") == "length"
         if (answer.isBlank()) {
             throw Exception(
-                if (choice?.optString("finish_reason") == "length") {
+                if (cutOff) {
                     "LM Studio stopped at its output limit before writing an answer. Raise the model's output limit or shorten the text."
                 } else {
                     "LM Studio returned an empty answer. Check that a model is loaded."
                 }
             )
         }
+        // A block that was never closed is all reasoning and no answer.
+        if (cutOff || answer.startsWith("<think>", ignoreCase = true)) {
+            throw AiException("LM Studio's answer was cut off, so it was not used. Raise the model's output limit or shorten the text.", true)
+        }
         val usage = data.optJSONObject("usage") ?: JSONObject()
         val tokens = Tokens(usage.intOrNull("prompt_tokens"), usage.intOrNull("completion_tokens"), usage.intOrNull("total_tokens"))
-        return AiResult(TextOps.stripSurroundingQuotes(answer.trim()), tokens)
+        return AiResult(TextOps.stripSurroundingQuotes(answer, original), tokens)
     }
 }

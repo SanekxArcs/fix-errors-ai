@@ -10,7 +10,6 @@
 </p>
 
 <p align="center">
-  <img alt="Version 1.0.0" src="https://shieldcn.dev/badge/version-1.0.0-16A34A.svg?variant=secondary&logo=android" />
   <img alt="Android 8.0 and newer" src="https://shieldcn.dev/badge/Android-8.0%2B-3DDC84.svg?variant=secondary&logo=android" />
   <img alt="Kotlin and Jetpack Compose" src="https://shieldcn.dev/badge/Kotlin-Compose-7F52FF.svg?variant=secondary&logo=kotlin" />
   <img alt="Bring your own AI" src="https://shieldcn.dev/badge/AI-bring%20your%20own-F59E0B.svg?variant=secondary&logo=googlegemini" />
@@ -98,7 +97,7 @@ Around the actions:
 - **Per-model budgets.** Requests and tokens per minute and per day, so a free key is not burned by accident.
 - **History.** The last 500 edits with the changes highlighted, plus token and time totals.
 - **Mistakes dictionary.** What gets corrected most often, with an AI summary of the patterns.
-- **JSON export** of settings, history and mistakes.
+- **JSON export** of history and mistakes. Settings and the API key are never part of it.
 
 ## Install
 
@@ -142,7 +141,7 @@ On a phone, `localhost` is the phone itself. Enter the address of the computer t
 
 </details>
 
-The floating button does not appear in password fields, and some banking apps block it.
+The floating button does not appear in password fields, and some banking apps block it. A few apps hide their fields from Android: there the button can still appear while the keyboard is open, but it cannot read anything.
 
 ## Privacy
 

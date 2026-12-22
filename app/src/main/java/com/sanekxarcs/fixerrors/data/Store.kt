@@ -2,6 +2,7 @@ package com.sanekxarcs.fixerrors.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.AtomicFile
 import com.sanekxarcs.fixerrors.core.ActionDef
 import com.sanekxarcs.fixerrors.core.Actions
 import com.sanekxarcs.fixerrors.core.HISTORY_LIMIT
@@ -162,14 +163,32 @@ object Store {
     private fun historyFile() = File(app.filesDir, "history.json")
     private fun mistakesFile() = File(app.filesDir, "mistakes.json")
 
+    /** Replaces the file in one step, so an app killed half way leaves the old content and not half of the new. */
+    private fun writeSafely(file: File, text: String) {
+        val atomic = AtomicFile(file)
+        val stream = atomic.startWrite()
+        try {
+            stream.write(text.toByteArray(Charsets.UTF_8))
+            atomic.finishWrite(stream)
+        } catch (error: Exception) {
+            atomic.failWrite(stream)
+            throw error
+        }
+    }
+
+    private fun readSafely(file: File): String = AtomicFile(file).readFully().toString(Charsets.UTF_8)
+
     private fun loadHistoryLocked(): MutableList<HistoryEntry> {
         historyCache?.let { return it }
         val list = mutableListOf<HistoryEntry>()
-        runCatching {
-            val file = historyFile()
-            if (file.exists()) {
-                val array = JSONArray(file.readText())
+        val file = historyFile()
+        if (file.exists()) {
+            runCatching {
+                val array = JSONArray(readSafely(file))
                 for (i in 0 until array.length()) array.optJSONObject(i)?.let { list.add(HistoryEntry.fromJson(it)) }
+            }.onFailure {
+                // The next edit writes a new file. Keep the unreadable one instead of losing it.
+                runCatching { file.copyTo(File(app.filesDir, "history.broken.json"), overwrite = true) }
             }
         }
         historyCache = list
@@ -179,13 +198,13 @@ object Store {
     private fun saveHistoryLocked(list: List<HistoryEntry>) {
         val array = JSONArray()
         for (entry in list) array.put(entry.toJson())
-        historyFile().writeText(array.toString())
+        writeSafely(historyFile(), array.toString())
     }
 
     private fun loadMistakesLocked(): Mistakes {
         mistakesCache?.let { return it }
         val file = mistakesFile()
-        val loaded = if (file.exists()) runCatching { mistakesFromJson(JSONObject(file.readText())) }.getOrNull() else null
+        val loaded = if (file.exists()) runCatching { mistakesFromJson(JSONObject(readSafely(file))) }.getOrNull() else null
         // The first time, the dictionary is built from the saved history.
         val mistakes = loaded ?: buildMistakes(loadHistoryLocked()).also { saveMistakesLocked(it) }
         mistakesCache = mistakes
@@ -193,7 +212,7 @@ object Store {
     }
 
     private fun saveMistakesLocked(mistakes: Mistakes) {
-        mistakesFile().writeText(mistakes.toJson().toString())
+        writeSafely(mistakesFile(), mistakes.toJson().toString())
     }
 
     private fun buildMistakes(history: List<HistoryEntry>): Mistakes {

@@ -81,6 +81,9 @@ data class GeminiModel(val id: String, val label: String)
 // capable enough for grammar and tone work.
 const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
+// Not the default model: a fallback to the same model is no fallback.
+const val DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.5-flash"
+
 // How many edits the History tab keeps in full. Older ones are folded into the
 // all-time totals; the mistakes dictionary keeps what it learned from them.
 const val HISTORY_LIMIT = 500

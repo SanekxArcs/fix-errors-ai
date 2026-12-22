@@ -55,11 +55,35 @@ object TextOps {
         return piece to (before + piece + after)
     }
 
-    fun stripSurroundingQuotes(text: String): String {
-        if (text.length > 1 &&
-            ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith('\'') && text.endsWith('\'')))
-        ) return text.substring(1, text.length - 1)
-        return text
+    /**
+     * Models sometimes repeat the quotes the text is wrapped in inside the prompt.
+     * Quotes that belong to the text stay: when the user's own text was quoted, or
+     * when there are more of them inside, as in `"Yes" or "No"`.
+     */
+    fun stripSurroundingQuotes(text: String, original: String = ""): String {
+        val quote = text.firstOrNull()?.takeIf { it == '"' || it == '\'' } ?: return text
+        if (text.length < 2 || text.last() != quote) return text
+        val inner = text.substring(1, text.length - 1)
+        val own = original.trim()
+        if (own.length > 1 && own.first() == quote && own.last() == quote) return text
+        return if (quote in inner) text else inner
+    }
+
+    enum class Written { YES, NO, PARTLY }
+
+    /** Whether a field that held `before` and was asked to hold `wanted` took it, judging by what it holds `now`. */
+    fun checkWritten(before: String, wanted: String, now: String): Written {
+        fun plain(text: String) = text.replace("\r\n", "\n").replace('\u00A0', ' ').trim()
+        val held = plain(now)
+        val target = plain(wanted)
+        return when {
+            held == target -> Written.YES
+            held == plain(before) || held.isEmpty() -> Written.NO
+            // A field with a length limit keeps only the beginning.
+            target.startsWith(held) -> Written.PARTLY
+            // Changed to something else: the app formats what it is given.
+            else -> Written.YES
+        }
     }
 
     fun isCapacityError(message: String?): Boolean {

@@ -181,6 +181,15 @@ fun SettingsTab() {
                     )
                 }
             }
+            val primary = AiClient.primaryTarget(settings)
+            val fallback = AiClient.fallbackTarget(settings)
+            if (fallback != null && fallback == primary) {
+                Text(
+                    "The fallback is the same model as the primary one, so it is never used. Choose another model.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             Muted("Used when the primary model fails or reaches its budget. If custom budgets are enabled, configure the fallback budget too.")
             HorizontalDivider()
             var timeoutText by remember { mutableStateOf(settings.requestTimeoutSeconds.toString()) }

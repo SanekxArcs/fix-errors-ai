@@ -1,5 +1,6 @@
 package com.sanekxarcs.fixerrors.ai
 
+import android.util.Log
 import com.sanekxarcs.fixerrors.core.Actions
 import com.sanekxarcs.fixerrors.core.Learning
 import com.sanekxarcs.fixerrors.core.TextOps
@@ -7,6 +8,7 @@ import com.sanekxarcs.fixerrors.data.HistoryEntry
 import com.sanekxarcs.fixerrors.data.MistakesSummary
 import com.sanekxarcs.fixerrors.data.Store
 import com.sanekxarcs.fixerrors.data.Tokens
+import kotlinx.coroutines.CancellationException
 import java.time.Instant
 
 /** What one action produced, before it is written anywhere. */
@@ -40,6 +42,7 @@ object Processor {
         return Generated(TextOps.matchEdgeWhitespace(text, result.text), result.tokens, System.currentTimeMillis() - startedAt)
     }
 
+    /** Adds an edit to the history. A failure here (a full disk) must not turn an applied edit into an error. */
     suspend fun record(
         original: String,
         fixed: String,
@@ -49,7 +52,7 @@ object Processor {
         tokens: Tokens?,
         responseTimeMs: Long,
     ) {
-        Store.addHistoryEntry(
+        val entry =
             HistoryEntry(
                 timestamp = Instant.now().toString(),
                 original = original,
@@ -60,7 +63,13 @@ object Processor {
                 tokens = tokens,
                 responseTimeMs = responseTimeMs,
             )
-        )
+        try {
+            Store.addHistoryEntry(entry)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w("FixErrors", "Could not save the edit to the history", error)
+        }
     }
 
     /** After a grammar fix the message names what was wrong, e.g. "teh → the". */

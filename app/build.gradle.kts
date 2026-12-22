@@ -32,8 +32,8 @@ android {
         applicationId = "com.sanekxarcs.fixerrors"
         minSdk = 26
         targetSdk = 34
-        versionCode = tagVersion?.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch } ?: 10400
-        versionName = tagVersion?.let { (major, minor, patch) -> "$major.$minor.$patch" } ?: "1.4.0"
+        versionCode = tagVersion?.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch } ?: 10401
+        versionName = tagVersion?.let { (major, minor, patch) -> "$major.$minor.$patch" } ?: "1.4.1"
     }
 
     signingConfigs {
@@ -67,12 +67,16 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
+                // Robolectric cannot load its files from a user folder with a space in
+                // its name. There it gets the temp folder, whose short name has none.
+                if (' ' in System.getProperty("user.home")) {
+                    it.systemProperty("user.home", File(System.getProperty("java.io.tmpdir"), "robolectric").path)
+                }
                 // The README screenshots are drawn only on request: -Pscreenshots
                 if (project.hasProperty("screenshots")) {
                     it.systemProperty("roborazzi.test.record", "true")
                     it.outputs.upToDateWhen { false }
-                    // Robolectric cannot load its files from a user folder with a space in
-                    // its name. There, give it another folder: -Pscreenshots=C:/robolectric
+                    // Or name the folder: -Pscreenshots=C:/robolectric
                     (project.property("screenshots") as String).takeIf { home -> home.isNotBlank() }
                         ?.let { home -> it.systemProperty("user.home", home) }
                 } else {
@@ -99,7 +103,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     testImplementation("junit:junit:4.13.2")
-    // Only for Screenshots.kt, which draws the README screenshots.
+    // The real JSON classes: the ones in the Android stubs only throw.
+    testImplementation("org.json:json:20250517")
+    // For ServiceTest.kt, and Screenshots.kt, which draws the README screenshots.
     testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.79.0")
     testImplementation("androidx.test:core:1.7.0")
