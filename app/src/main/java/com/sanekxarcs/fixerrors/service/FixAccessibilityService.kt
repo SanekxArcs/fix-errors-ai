@@ -91,7 +91,7 @@ class FixAccessibilityService : AccessibilityService() {
     private class PillAction(val label: String, val onTap: () -> Unit)
 
     /** The settings the buttons are built from. A change rebuilds them. */
-    private data class ButtonLook(val size: Int, val opacity: Int, val shape: String, val icon: String, val stamp: Long, val voice: Boolean, val snap: Boolean, val shrink: Boolean)
+    private data class ButtonLook(val size: Int, val opacity: Int, val shape: String, val icon: String, val stamp: Long, val voice: Boolean, val snap: Boolean, val shrink: Boolean, val micSide: String)
 
     companion object {
         @Volatile
@@ -100,6 +100,7 @@ class FixAccessibilityService : AccessibilityService() {
 
         const val HIDE_MINUTES = 15
         private const val IDLE_MS = 5_000L
+        private const val UNDO_MS = 6_000L
 
         /** Saved as the place of a button at the right edge: any screen is narrower. */
         private const val RIGHT_EDGE = 1_000_000
@@ -119,6 +120,12 @@ class FixAccessibilityService : AccessibilityService() {
 
     private var bubble: FrameLayout? = null
     private var bubbleSpinner: ProgressBar? = null
+
+    /** Drawn over the button's picture when a tap means something else: cancel or undo. */
+    private var bubbleSign: ImageView? = null
+    private var working = false
+    private var undoOffered = false
+    private var undoOfferedAt = 0L
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var shownLook: ButtonLook? = null
     private var bubbleShownAt = 0L
@@ -148,7 +155,8 @@ class FixAccessibilityService : AccessibilityService() {
     }
     private val settledCheck = Runnable { checkFocus() }
     private val hiddenEnds = Runnable { scheduleFocusCheck() }
-    private val becomeIdle = Runnable { if (isBusy()) stayAwake() else setIdle(true) }
+    private val endUndoOffer = Runnable { withdrawUndo() }
+    private val becomeIdle = Runnable { if (isBusy() || undoOffered) stayAwake() else setIdle(true) }
     private val hidePill = Runnable { removePill() }
 
     // ── Lifecycle ────────────────────────────────────────────────────────────
@@ -165,6 +173,11 @@ class FixAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         scheduleFocusCheck()
         val type = event?.eventType ?: return
+        // Typing goes on, so the next tap is meant to fix and not to undo. Only that something
+        // was typed counts, not what. The first moment is skipped: that is the change itself.
+        if (undoOffered && type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && SystemClock.uptimeMillis() - undoOfferedAt > 1000 &&
+            event.source?.let(::isTextField) == true
+        ) withdrawUndo()
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             // The keyboard slides in and may send nothing once it is fully open, so look again then.
             handler.removeCallbacks(settledCheck)
@@ -252,6 +265,8 @@ class FixAccessibilityService : AccessibilityService() {
         val textField = node != null && isTextField(node)
         val keyboard = !textField && keyboardOpen()
         val app = node?.packageName ?: runCatching { rootInActiveWindow?.packageName }.getOrNull()
+        // In another field a tap has to fix that one.
+        if (undoOffered && textField && node != lastEdit?.target?.node) withdrawUndo()
         if (node != null || keyboard) currentApp = app?.toString()
         val hiddenFor = Store.hiddenUntil - System.currentTimeMillis()
         if (hiddenFor > 0) {
@@ -310,7 +325,7 @@ class FixAccessibilityService : AccessibilityService() {
     private fun wantedLook(): ButtonLook = Store.settings.let {
         ButtonLook(
             it.bubbleSize.coerceIn(Settings.BUBBLE_SIZES), it.bubbleOpacity.coerceIn(Settings.BUBBLE_OPACITIES),
-            it.bubbleShape, it.bubbleIcon, it.bubbleIconStamp, it.voiceEnabled, it.bubbleSnap, it.bubbleShrink,
+            it.bubbleShape, it.bubbleIcon, it.bubbleIconStamp, it.voiceEnabled, it.bubbleSnap, it.bubbleShrink, it.micSide,
         )
     }
 
@@ -366,16 +381,17 @@ class FixAccessibilityService : AccessibilityService() {
                 view.addView(icon, FrameLayout.LayoutParams(size, size))
             }
         }
-        view.contentDescription = "Fix Errors AI. Tap to fix the text, hold for more actions."
         // Dims whatever the icon is, so the spinner shows on any picture.
         val spinner = ProgressBar(this).apply {
             isIndeterminate = true
             indeterminateTintList = ColorStateList.valueOf(Color.WHITE)
             setBackgroundColor(0x99000000.toInt())
-            setPadding(size / 5, size / 5, size / 5, size / 5)
+            setPadding(size / 12, size / 12, size / 12, size / 12)
             visibility = View.GONE
         }
         view.addView(spinner, FrameLayout.LayoutParams(size, size))
+        val sign = ImageView(this).apply { visibility = View.GONE }
+        view.addView(sign, FrameLayout.LayoutParams(size, size))
 
         val params = overlayParams(size)
         moveToSavedPlace(params)
@@ -448,6 +464,7 @@ class FixAccessibilityService : AccessibilityService() {
             bubble = view
             bubbleShownAt = SystemClock.uptimeMillis()
             bubbleSpinner = spinner
+            bubbleSign = sign
             bubbleParams = params
             shownLook = look
             setWorking(job?.isActive == true || voiceJob?.isActive == true)
@@ -511,6 +528,7 @@ class FixAccessibilityService : AccessibilityService() {
         bubble?.let { view -> runCatching { windowManager.removeView(view) } }
         bubble = null
         bubbleSpinner = null
+        bubbleSign = null
         bubbleParams = null
         shownLook = null
     }
@@ -538,8 +556,51 @@ class FixAccessibilityService : AccessibilityService() {
     }
 
     private fun setWorking(working: Boolean) {
+        this.working = working
+        if (working) withdrawUndo()
         stayAwake()
+        drawState()
+    }
+
+    /** Shows on the button itself what a tap does now: fix, cancel or undo. */
+    private fun drawState() {
+        val view = bubble ?: return
+        val sign = bubbleSign ?: return
         bubbleSpinner?.visibility = if (working) View.VISIBLE else View.GONE
+        sign.visibility = if (working || undoOffered) View.VISIBLE else View.GONE
+        sign.setImageResource(if (working) R.drawable.ic_cancel else R.drawable.ic_undo)
+        // The spinner already dims the picture. The cross is small enough to leave the ring around it free.
+        sign.setBackgroundColor(if (working) Color.TRANSPARENT else 0xCC0A1121.toInt())
+        val space = view.layoutParams.width * (if (working) 33 else 24) / 100
+        sign.setPadding(space, space, space, space)
+        view.contentDescription = when {
+            working -> "Fix Errors AI is working. Tap to cancel."
+            undoOffered -> "Fix Errors AI. Tap to undo the last change, hold for more actions."
+            else -> "Fix Errors AI. Tap to fix the text, hold for more actions."
+        }
+    }
+
+    /**
+     * For a few seconds after a change a tap on the button takes it back. Returns
+     * what to add to the message instead when the button is not on the screen.
+     */
+    private fun offerUndo(): List<PillAction> {
+        if (lastEdit == null) return emptyList()
+        if (bubble == null) return listOf(PillAction("Undo") { undo() })
+        undoOffered = true
+        undoOfferedAt = SystemClock.uptimeMillis()
+        handler.removeCallbacks(endUndoOffer)
+        handler.postDelayed(endUndoOffer, maxOf(UNDO_MS, doneMs()))
+        drawState()
+        return emptyList()
+    }
+
+    /** The button fixes text again. The change can still be taken back from the hold menu. */
+    private fun withdrawUndo() {
+        handler.removeCallbacks(endUndoOffer)
+        if (!undoOffered) return
+        undoOffered = false
+        drawState()
     }
 
     // ── Microphone button ────────────────────────────────────────────────────
@@ -591,14 +652,15 @@ class FixAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** Under the main button, or above it when there is no room below. */
+    /** On the side chosen in the settings, or the opposite one when there is no room. */
     private fun placeMic() {
         val view = mic ?: return
         val params = micParams ?: return
         val anchor = bubbleParams ?: return
-        val step = anchor.height + dp(8)
-        params.x = anchor.x
-        params.y = if (anchor.y + step + anchor.height <= resources.displayMetrics.heightPixels) anchor.y + step else anchor.y - step
+        val screen = resources.displayMetrics
+        val (x, y) = ButtonRules.micPlace(Store.settings.micSide, anchor.x, anchor.y, anchor.height, dp(8), screen.widthPixels, screen.heightPixels)
+        params.x = x
+        params.y = y
         runCatching { windowManager.updateViewLayout(view, params) }
     }
 
@@ -702,7 +764,7 @@ class FixAccessibilityService : AccessibilityService() {
         }
         Processor.record("", spoken, Actions.VOICE, error == null, error, tokens, responseTimeMs)
         if (error == null) {
-            showPill("Typed what you said.", Look.Kind.SUCCESS, doneMs(), undoAction())
+            showPill("Typed what you said.", Look.Kind.SUCCESS, doneMs(), offerUndo())
         } else {
             copyToClipboard(spoken)
             showPill("Not typed: $error The text was copied — paste it where you need it.", Look.Kind.ERROR, errorMs(9000))
@@ -833,7 +895,7 @@ class FixAccessibilityService : AccessibilityService() {
 
     // ── Button gestures ──────────────────────────────────────────────────────
 
-    /** Tap: fix spelling and grammar straight away. While working, tap cancels. */
+    /** Tap: fix spelling and grammar straight away. While working, tap cancels; right after a change, it undoes. */
     private fun onBubbleTap() {
         if (job?.isActive == true) {
             job?.cancel()
@@ -845,6 +907,10 @@ class FixAccessibilityService : AccessibilityService() {
         }
         if (recorder.isRecording) {
             cancelRecording()
+            return
+        }
+        if (undoOffered) {
+            undo()
             return
         }
         val target = capture(Store.settings.autoSelectAll) ?: return
@@ -963,7 +1029,7 @@ class FixAccessibilityService : AccessibilityService() {
         Processor.record(historyOriginal, fixed, action, outcome.replaced, outcome.error, tokens, responseTimeMs)
         if (outcome.replaced) {
             rememberEdit(target.node, outcome.start, target.original, fixed)
-            showPill(Processor.doneMessage(action, target.original, fixed), Look.Kind.SUCCESS, doneMs(), undoAction())
+            showPill(Processor.doneMessage(action, target.original, fixed), Look.Kind.SUCCESS, doneMs(), offerUndo())
         } else {
             copyToClipboard(fixed)
             showPill("Not applied: ${outcome.error} The result was copied — paste it where you need it.", Look.Kind.ERROR, errorMs(9000))
@@ -975,9 +1041,6 @@ class FixAccessibilityService : AccessibilityService() {
         lastEdit = if (before == after || after.isEmpty()) null
         else LastEdit(FieldTarget(node, start, start + after.length, after), before)
     }
-
-    private fun undoAction(): List<PillAction> =
-        if (lastEdit == null) emptyList() else listOf(PillAction("Undo") { undo() })
 
     /** For the action panel: the field it was opened for still has a change to take back. */
     fun canUndo(): Boolean = lastEdit != null && lastEdit?.target?.node == menuTarget?.node
@@ -992,6 +1055,7 @@ class FixAccessibilityService : AccessibilityService() {
         val edit = lastEdit ?: return
         if (job?.isActive == true || voiceJob?.isActive == true) return
         lastEdit = null
+        withdrawUndo()
         scope.launch {
             val outcome = applyText(edit.target, edit.before)
             if (outcome.replaced) {

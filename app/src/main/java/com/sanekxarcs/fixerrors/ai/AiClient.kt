@@ -210,10 +210,10 @@ object AiClient {
                     val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                     val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
                     HttpResult(code, text, connection.getHeaderField("Retry-After"), connection.responseMessage ?: "")
-                } catch (error: IOException) {
-                    // A cancel closes the socket, which surfaces here as an IOException.
+                } catch (error: Exception) {
+                    // A cancel closes the connection under the running call, which can surface as any error.
                     coroutineContext.ensureActive()
-                    throw IOException(networkMessage(url, error), error)
+                    throw if (error is IOException) IOException(networkMessage(url, error), error) else error
                 }
             }
         } finally {

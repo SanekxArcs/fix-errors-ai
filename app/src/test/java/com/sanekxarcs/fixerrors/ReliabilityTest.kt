@@ -74,4 +74,18 @@ class ReliabilityTest {
         assertFalse(ButtonRules.shouldShow(FieldState(keyboardOpen = true, password = true)))
         assertFalse(ButtonRules.shouldShow(FieldState(textField = true, ownApp = true)))
     }
+
+    @Test
+    fun microphoneSitsOnTheChosenSide() {
+        fun place(side: String, x: Int, y: Int) = ButtonRules.micPlace(side, x, y, size = 100, gap = 10, screenWidth = 1000, screenHeight = 2000)
+        assertEquals(500 to 610, place("bottom", 500, 500))
+        assertEquals(500 to 390, place("top", 500, 500))
+        assertEquals(390 to 500, place("left", 500, 500))
+        assertEquals(610 to 500, place("right", 500, 500))
+        // No room there: the opposite side.
+        assertEquals(500 to 1790, place("bottom", 500, 1900))
+        assertEquals(500 to 110, place("top", 500, 0))
+        assertEquals(110 to 500, place("left", 0, 500))
+        assertEquals(790 to 500, place("right", 900, 500))
+    }
 }

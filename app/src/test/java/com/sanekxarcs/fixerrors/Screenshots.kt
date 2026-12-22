@@ -100,7 +100,7 @@ class Screenshots {
             shot("prompts")
 
             tab("Settings")
-            scrollTo("A picture is cropped")
+            scrollTo("Shrink when not used")
             shot("settings-button")
             scrollTo("Show it on the screen")
             shot("settings-message")

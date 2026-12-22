@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
         /** The tab to open on, by its index in the bottom bar. */
         const val EXTRA_TAB = "tab"
         const val TAB_PROMPTS = 3
+        const val TAB_SETTINGS = 4
     }
 
     /** A tab asked for by the intent that opened or reopened the app. */
@@ -78,7 +79,7 @@ private fun MainScreen(requestedTab: Int?, onTabShown: () -> Unit) {
     val needsSetup = remember {
         Store.settings.let { it.aiProvider == "gemini" && it.geminiApiKey.isBlank() }
     }
-    var tab by rememberSaveable { mutableIntStateOf(if (needsSetup) 4 else 0) }
+    var tab by rememberSaveable { mutableIntStateOf(if (needsSetup) MainActivity.TAB_SETTINGS else 0) }
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
             tab = requestedTab

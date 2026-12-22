@@ -35,6 +35,8 @@ import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowWindowManagerImpl
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.time.Duration
 
 /** The floating button from the outside: what appears on the screen and what ends up in the field. */
@@ -230,6 +232,13 @@ class ServiceTest {
         assertTrue(messages().none { it.contains("Layout fixed!") })
     }
 
+    private fun offersUndo() = button()?.contentDescription?.contains("undo") == true
+
+    private fun tapButton() {
+        touch(button()!!, MotionEvent.ACTION_DOWN)
+        touch(button()!!, MotionEvent.ACTION_UP)
+    }
+
     // ── Undo ─────────────────────────────────────────────────────────────────
 
     private fun tap(label: String) = views().flatMap(::allViews).filterIsInstance<TextView>().first { it.text.toString() == label }.performClick()
@@ -240,11 +249,13 @@ class ServiceTest {
         focus = field
         event()
         fixLayout()
-        waitUntil("the message") { "Undo" in messages() }
+        waitUntil("the undo button") { offersUndo() }
         assertTrue(service.canUndo())
         // More was typed in the meantime. That stays.
         field.text = "привіт, Tom"
-        tap("Undo")
+        // It is on the button, not in the message.
+        assertFalse("Undo" in messages())
+        tapButton()
         waitUntil("the text is back") { field.text.toString() == "ghbdsn, Tom" }
         assertFalse(service.canUndo())
     }
@@ -255,9 +266,9 @@ class ServiceTest {
         focus = field
         event()
         fixLayout()
-        waitUntil("the message") { "Undo" in messages() }
+        waitUntil("the undo button") { offersUndo() }
         field.text = "something else"
-        tap("Undo")
+        tapButton()
         waitUntil("the error") { messages().any { it.startsWith("Not undone") } }
         assertEquals("something else", field.text.toString())
         assertEquals("ghbdsn", clipboard())
@@ -390,5 +401,45 @@ class ServiceTest {
         assertTrue(AiClient.buildPrompt(Actions.REPLY_ASSIST, "text", "hi").contains("GitHub"))
         // The text itself is the prompt here, so nothing is added.
         assertEquals("text", AiClient.buildPrompt(Actions.AI_PROMPT, "text", ""))
+    }
+
+    @Test
+    fun undoIsOfferedOnlyForAWhileAndOnlyInItsField() {
+        focus = field("ghbdsn")
+        event()
+        fixLayout()
+        waitUntil("the undo button") { offersUndo() }
+        pass(7000)
+        assertFalse(offersUndo())
+        assertTrue(service.canUndo())
+
+        focus = field("ghbdsn")
+        event()
+        fixLayout()
+        waitUntil("the undo button") { offersUndo() }
+        focus = field("another field")
+        event()
+        assertFalse(offersUndo())
+    }
+
+    @Test
+    fun workingButtonCancels() {
+        // A server that accepts the request and never answers.
+        ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { server ->
+            Store.settings = Settings(aiProvider = "lmstudio", lmStudioUrl = "http://127.0.0.1:${server.localPort}")
+            val field = field("teh cat")
+            focus = field
+            event()
+            tapButton()
+            waitUntil("the cancel sign") { button()!!.contentDescription.contains("cancel") }
+            val connection = server.accept()
+            tapButton()
+            // On a phone the cancel closes the connection. The plain Java client here waits for the other side.
+            connection.close()
+            server.close()
+            waitUntil("the message") { messages().any { it.startsWith("Cancelled") } }
+            waitUntil("the normal button") { button()!!.contentDescription.contains("Tap to fix") }
+            assertEquals("teh cat", field.text.toString())
+        }
     }
 }

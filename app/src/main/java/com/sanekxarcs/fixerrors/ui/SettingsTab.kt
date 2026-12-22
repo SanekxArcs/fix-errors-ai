@@ -149,7 +149,7 @@ fun SettingsTab() {
                 { update(settings.copy(autoSelectAll = it)) },
                 "When nothing is selected, a tap fixes all the text in the field. Selected text always wins.",
             )
-            Muted("Tap: fix spelling and grammar. Hold: all actions, review and Reply Assist. Drag: move the button, or drop it on a target at the bottom to hide it. Tap while it is working: cancel.")
+            Muted("Tap: fix spelling and grammar. Hold: all actions, review and Reply Assist. Drag: move the button, or drop it on a target at the bottom to hide it. Tap while it shows ✕: cancel. Tap while it shows ↶: undo.")
             Muted("Its size, shape and picture are under “Button look” below.")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 OutlinedButton(onClick = {

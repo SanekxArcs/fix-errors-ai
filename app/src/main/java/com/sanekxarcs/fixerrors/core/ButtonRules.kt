@@ -23,4 +23,23 @@ object ButtonRules {
         state.textField -> true
         else -> state.keyboardOpen && !state.screenLocked
     }
+
+    /**
+     * Where the microphone goes: on the chosen side of the button, or on the
+     * opposite one when the screen ends there. All in pixels; both are `size` wide.
+     */
+    fun micPlace(side: String, x: Int, y: Int, size: Int, gap: Int, screenWidth: Int, screenHeight: Int): Pair<Int, Int> {
+        val step = size + gap
+        fun along(at: Int, forward: Boolean, end: Int): Int {
+            val after = at + step
+            val before = at - step
+            return if (forward) (if (after + size <= end) after else before) else (if (before >= 0) before else after)
+        }
+        return when (side) {
+            "left" -> along(x, false, screenWidth) to y
+            "right" -> along(x, true, screenWidth) to y
+            "top" -> x to along(y, false, screenHeight)
+            else -> x to along(y, true, screenHeight)
+        }
+    }
 }

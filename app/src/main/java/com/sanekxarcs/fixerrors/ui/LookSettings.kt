@@ -61,6 +61,14 @@ private val ICONS = listOf(
     Option("custom", "My own picture"),
 )
 
+private val MIC_SIDES = listOf(
+    Option("bottom", "Below the button"),
+    Option("top", "Above the button"),
+    Option("left", "Left of the button"),
+    Option("right", "Right of the button"),
+)
+private val VERTICAL_SIDES = setOf("bottom", "top")
+
 @Composable
 fun ButtonLookSection(settings: Settings, update: (Settings) -> Unit) {
     val context = LocalContext.current
@@ -84,7 +92,7 @@ fun ButtonLookSection(settings: Settings, update: (Settings) -> Unit) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(128.dp)
+                .height(if (settings.voiceEnabled && settings.micSide in VERTICAL_SIDES) maxOf(128, settings.bubbleSize * 2 + 32).dp else 128.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
@@ -95,10 +103,14 @@ fun ButtonLookSection(settings: Settings, update: (Settings) -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(10.dp),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val buttons: @Composable () -> Unit = {
+                val micFirst = settings.micSide == "top" || settings.micSide == "left"
+                if (settings.voiceEnabled && micFirst) ButtonPreview(settings, mic = true)
                 ButtonPreview(settings, mic = false)
-                if (settings.voiceEnabled) ButtonPreview(settings, mic = true)
+                if (settings.voiceEnabled && !micFirst) ButtonPreview(settings, mic = true)
             }
+            if (settings.micSide in VERTICAL_SIDES) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { buttons() }
+            else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { buttons() }
         }
         SliderRow("Size", settings.bubbleSize, Settings.BUBBLE_SIZES, "${settings.bubbleSize} dp", { update(settings.copy(bubbleSize = it)) }, step = 2)
         SliderRow("Opacity", settings.bubbleOpacity, Settings.BUBBLE_OPACITIES, "${settings.bubbleOpacity}%", { update(settings.copy(bubbleOpacity = it)) }, step = 5)
@@ -107,6 +119,10 @@ fun ButtonLookSection(settings: Settings, update: (Settings) -> Unit) {
             // "My own picture" needs a picture first.
             if (it == "custom" && !Look.customIconFile(context).exists()) pick() else update(settings.copy(bubbleIcon = it))
         })
+        if (settings.voiceEnabled) {
+            Dropdown("Microphone", MIC_SIDES, settings.micSide, { update(settings.copy(micSide = it)) })
+            Muted("Goes to the opposite side when there is no room on the screen.")
+        }
         SwitchRow("Stick to the edge", settings.bubbleSnap, { update(settings.copy(bubbleSnap = it)) }, "Moves to the nearer side of the screen when you let go.")
         SwitchRow("Shrink when not used", settings.bubbleShrink, { update(settings.copy(bubbleShrink = it)) }, "Gets small and pale after a few seconds, so it covers less text. A tap still works.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -267,7 +283,7 @@ fun VoiceSection(settings: Settings, update: (Settings) -> Unit) {
                 val allowed = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 if (on && !allowed) permission.launch(Manifest.permission.RECORD_AUDIO) else update(settings.copy(voiceEnabled = on))
             },
-            "Appears under the floating button.",
+            "Appears next to the floating button. Choose the side under “Button look”.",
         )
         SwitchRow(
             "Fix grammar and punctuation",

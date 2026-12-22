@@ -44,6 +44,8 @@ data class Settings(
     val bubbleSnap: Boolean = false,
     /** The button gets small and pale when it was not used for a few seconds. */
     val bubbleShrink: Boolean = false,
+    /** Where the microphone sits next to the button: "bottom", "top", "left" or "right". */
+    val micSide: String = "bottom",
     /** Names and terms the AI must not change, one per line. */
     val keepWords: String = "",
     // Look of the message shown after an action.
@@ -80,6 +82,7 @@ data class Settings(
         .put("bubbleIconStamp", bubbleIconStamp)
         .put("bubbleSnap", bubbleSnap)
         .put("bubbleShrink", bubbleShrink)
+        .put("micSide", micSide)
         .put("keepWords", keepWords)
         .put("toastPosition", toastPosition)
         .put("toastStyle", toastStyle)
@@ -121,6 +124,7 @@ data class Settings(
                 bubbleIconStamp = json.optLong("bubbleIconStamp", 0),
                 bubbleSnap = json.optBoolean("bubbleSnap", defaults.bubbleSnap),
                 bubbleShrink = json.optBoolean("bubbleShrink", defaults.bubbleShrink),
+                micSide = json.optString("micSide", defaults.micSide),
                 keepWords = json.optString("keepWords", ""),
                 toastPosition = json.optString("toastPosition", defaults.toastPosition),
                 toastStyle = json.optString("toastStyle", defaults.toastStyle),

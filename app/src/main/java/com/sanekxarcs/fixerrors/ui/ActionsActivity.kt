@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -95,11 +97,11 @@ class ActionsActivity : ComponentActivity() {
         }
     }
 
-    /** Leaves the panel for the app itself, on the Prompts tab, to change a prompt. */
-    private fun openApp() {
+    /** Leaves the panel for the app itself, on one of its tabs. */
+    private fun openApp(tab: Int) {
         val intent = Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_PROMPTS)
+            .putExtra(MainActivity.EXTRA_TAB, tab)
         runCatching { startActivity(intent) }
             .onFailure { toast("Could not open Fix Errors AI.", long = false) }
         finish()
@@ -189,7 +191,8 @@ class ActionsActivity : ComponentActivity() {
                     onReview = { screen = Screen.Review(Actions.FIX_GRAMMAR, true, null) },
                     onReply = { screen = Screen.Reply },
                     onAction = { runDirect(it) },
-                    onOpenApp = ::openApp,
+                    onOpenApp = { openApp(MainActivity.TAB_PROMPTS) },
+                    onSettings = { openApp(MainActivity.TAB_SETTINGS) },
                 )
 
                 is Screen.Working -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -211,7 +214,7 @@ class ActionsActivity : ComponentActivity() {
                 )
 
                 is Screen.Review -> {
-                    SheetTitle("Review text", "Refine, review, then copy or apply.")
+                    SheetTitle("Review text", "Refine, review, then copy or apply.", onSettings = { openApp(MainActivity.TAB_SETTINGS) })
                     ReviewPanel(
                         initialText = request.text,
                         initialAction = current.action,
@@ -289,10 +292,15 @@ private fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> 
 }
 
 @Composable
-private fun SheetTitle(title: String, subtitle: String) {
-    Column {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Muted(subtitle)
+private fun SheetTitle(title: String, subtitle: String, onSettings: (() -> Unit)? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Muted(subtitle)
+        }
+        if (onSettings != null) {
+            IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
+        }
     }
 }
 
@@ -323,8 +331,8 @@ private fun MenuItem(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MenuScreen(text: String, onUndo: (() -> Unit)?, onReview: () -> Unit, onReply: () -> Unit, onAction: (String) -> Unit, onOpenApp: () -> Unit) {
-    SheetTitle("AI Text Tools", "Pick what to do with this text.")
+private fun MenuScreen(text: String, onUndo: (() -> Unit)?, onReview: () -> Unit, onReply: () -> Unit, onAction: (String) -> Unit, onOpenApp: () -> Unit, onSettings: () -> Unit) {
+    SheetTitle("AI Text Tools", "Pick what to do with this text.", onSettings)
     TextPreview(text)
     Column {
         if (onUndo != null) MenuItem("Undo the last change", onUndo)
