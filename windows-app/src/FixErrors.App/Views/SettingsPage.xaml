@@ -1,0 +1,333 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="FixErrorsAI.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="28,20,28,28" Spacing="24" MaxWidth="900">
+            <StackPanel Spacing="2">
+                <TextBlock Text="Settings" Style="{StaticResource PageTitle}" />
+                <TextBlock Style="{StaticResource Muted}" Text="Changes are saved automatically." />
+            </StackPanel>
+
+            <!-- AI provider -->
+            <StackPanel Spacing="8">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="AI provider" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Style="{StaticResource Muted}" Text="Choose where your text is processed." />
+                </StackPanel>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel Spacing="14">
+                        <ComboBox x:Name="ProviderBox" Header="Provider" HorizontalAlignment="Stretch" SelectionChanged="Provider_Changed" />
+
+                        <StackPanel x:Name="GeminiSection" Spacing="14">
+                            <InfoBar x:Name="KeySetup" IsOpen="False" IsClosable="False" Severity="Informational"
+                                     Title="Add your Gemini API key to get started"
+                                     Message="Free from Google AI Studio, takes about a minute. Your key stays on this device.">
+                                <InfoBar.ActionButton>
+                                    <HyperlinkButton Content="Get a free key" NavigateUri="https://aistudio.google.com/apikey" />
+                                </InfoBar.ActionButton>
+                            </InfoBar>
+                            <StackPanel Spacing="4">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <PasswordBox x:Name="ApiKeyBox" Header="Gemini API key" PlaceholderText="Paste your API key here"
+                                                 PasswordChanged="ApiKey_Changed" LostFocus="ApiKey_LostFocus" />
+                                    <Button x:Name="CopyKeyButton" Grid.Column="1" Content="Copy" VerticalAlignment="Bottom" Click="CopyKey_Click"
+                                            ToolTipService.ToolTip="Copy API key" />
+                                    <HyperlinkButton x:Name="KeyLink" Grid.Column="2" Content="Get a key" VerticalAlignment="Bottom"
+                                                     NavigateUri="https://aistudio.google.com/apikey" />
+                                </Grid>
+                                <TextBlock x:Name="KeyWarning" Visibility="Collapsed" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                           Text="Enter an API key. Fix Errors AI can't process text without one." />
+                            </StackPanel>
+                            <ComboBox x:Name="ModelBox" Header="Primary model" HorizontalAlignment="Stretch" SelectionChanged="Setting_Changed" />
+                        </StackPanel>
+
+                        <StackPanel x:Name="LmSection" Spacing="14" Visibility="Collapsed">
+                            <TextBox x:Name="LmUrlBox" Header="Server URL" PlaceholderText="http://localhost:1234" TextChanged="Text_Changed" />
+                            <TextBox x:Name="LmModelBox" Header="Model identifier" PlaceholderText="e.g. qwen2.5-7b-instruct" TextChanged="Text_Changed" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- General -->
+            <StackPanel Spacing="8">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="General" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Style="{StaticResource Muted}" Text="Behaviour when you trigger an action." />
+                </StackPanel>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel Spacing="12">
+                        <ToggleSwitch x:Name="AutoSelectSwitch" Toggled="Setting_Changed"
+                                      OffContent="Off" OnContent="On" />
+                        <TextBlock Style="{StaticResource Muted}" Margin="0,-8,0,0"
+                                   Text="When nothing is selected, the fix shortcut selects everything in the focused field (Ctrl+A) and fixes that." />
+                        <ToggleSwitch x:Name="AutoStartSwitch" Header="Start with Windows, hidden in the tray" Toggled="AutoStart_Toggled" />
+                        <NumberBox x:Name="TimeoutBox" Header="Give up on a provider after (seconds)" Minimum="1" Maximum="300"
+                                   SpinButtonPlacementMode="Inline" SmallChange="5" Width="260" HorizontalAlignment="Left"
+                                   ValueChanged="Timeout_Changed" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Apps where it stays off -->
+            <StackPanel Spacing="8">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Apps where it stays off" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap"
+                               Text="While one of these programs is in front, the shortcuts do nothing here and the program receives the keys itself." />
+                </StackPanel>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel Spacing="12">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="AppBox" Header="Program" IsEditable="True" HorizontalAlignment="Stretch"
+                                      PlaceholderText="Pick a running program or type its name, e.g. chrome.exe"
+                                      TextSubmitted="AppBox_TextSubmitted" />
+                            <Button Grid.Column="1" Content="Add" VerticalAlignment="Bottom" Click="AddApp_Click" />
+                        </Grid>
+                        <TextBlock x:Name="NoApps" Style="{StaticResource Muted}" Text="No programs yet. The shortcuts work everywhere." />
+                        <StackPanel x:Name="AppList" Spacing="8" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Appearance -->
+            <StackPanel Spacing="8">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Appearance" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Style="{StaticResource Muted}" Text="Colours of the app and of the review windows." />
+                </StackPanel>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel Spacing="12">
+                        <ComboBox x:Name="ThemeBox" Header="Theme" HorizontalAlignment="Stretch" SelectionChanged="Theme_Changed" />
+                        <ComboBox x:Name="ThemeModeBox" Header="Light or dark" HorizontalAlignment="Stretch" SelectionChanged="Theme_Changed" />
+                        <InfoBar x:Name="RestartBar" IsOpen="False" IsClosable="False" Severity="Informational"
+                                 Title="Restart to see the new look" Message="The theme is applied when the app starts.">
+                            <InfoBar.ActionButton>
+                                <Button Content="Restart now" Click="Restart_Click" />
+                            </InfoBar.ActionButton>
+                        </InfoBar>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Result message -->
+            <StackPanel Spacing="8">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Result message" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap"
+                               Text="The note that appears when an action is working, is done, or fails." />
+                </StackPanel>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel Spacing="12">
+                        <Border x:Name="MessagePreview" HorizontalAlignment="Center" CornerRadius="8" Padding="14,10" BorderThickness="1"
+                                BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <FontIcon x:Name="MessagePreviewIcon" Glyph="&#xE73E;" FontSize="16" VerticalAlignment="Center" />
+                                <TextBlock x:Name="MessagePreviewText" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           Text="Done! 2 fixes: teh → the, recieve → receive" />
+                            </StackPanel>
+                        </Border>
+                        <ComboBox x:Name="ToastPositionBox" Header="Where" HorizontalAlignment="Stretch" SelectionChanged="Message_Changed" />
+                        <ComboBox x:Name="ToastStyleBox" Header="Style" HorizontalAlignment="Stretch" SelectionChanged="Message_Changed" />
+                        <StackPanel x:Name="ToastCustomColors" Spacing="12" Visibility="Collapsed">
+                            <StackPanel Spacing="6">
+                                <TextBox x:Name="ToastBackgroundBox" Header="Background colour" PlaceholderText="#181F2A" MaxLength="7"
+                                         IsSpellCheckEnabled="False" TextChanged="MessageColor_Changed" />
+                                <StackPanel x:Name="BackgroundSwatches" Orientation="Horizontal" Spacing="8" />
+                            </StackPanel>
+                            <StackPanel Spacing="6">
+                                <TextBox x:Name="ToastTextColorBox" Header="Text colour" PlaceholderText="Automatic" MaxLength="7"
+                                         IsSpellCheckEnabled="False" TextChanged="MessageColor_Changed" />
+                                <StackPanel x:Name="TextSwatches" Orientation="Horizontal" Spacing="8" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap"
+                                       Text="Colours are written as #RRGGBB. Leave the text colour empty to have black or white picked for you." />
+                        </StackPanel>
+                        <Slider x:Name="ToastTextSizeSlider" Minimum="11" Maximum="24" StepFrequency="1" ValueChanged="MessageSlider_Changed" />
+                        <Slider x:Name="ToastSecondsSlider" Minimum="1" Maximum="15" StepFrequency="1" ValueChanged="MessageSlider_Changed" />
+                        <TextBlock Style="{StaticResource Muted}" Margin="0,-8,0,0" Text="Error messages stay longer when they take longer to read." />
+                        <Button Content="Show it on the screen" Click="ShowMessage_Click" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Voice input -->
+            <StackPanel Spacing="8">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Voice input (beta)" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Style="{StaticResource Muted}" Text="Speak instead of typing." />
+                </StackPanel>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel Spacing="12">
+                        <ToggleSwitch x:Name="VoiceSwitch" Header="Turn on voice input" Toggled="Voice_Toggled" />
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Trigger" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border BorderThickness="1" CornerRadius="4" Padding="10,5" VerticalAlignment="Center"
+                                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                        Background="{ThemeResource ControlFillColorDefaultBrush}">
+                                    <TextBlock x:Name="VoiceTriggerText" FontFamily="Cascadia Mono, Consolas" TextTrimming="CharacterEllipsis" />
+                                </Border>
+                                <Button x:Name="LearnTriggerButton" Grid.Column="1" Content="Change…" Click="LearnTrigger_Click" />
+                                <Button x:Name="ResetTriggerButton" Grid.Column="2" Content="Reset" Click="ResetTrigger_Click" />
+                            </Grid>
+                            <TextBlock x:Name="VoiceLearnStatus" Style="{StaticResource Muted}" TextWrapping="Wrap" Visibility="Collapsed" />
+                            <TextBlock x:Name="VoiceTriggerWarning" Visibility="Collapsed" TextWrapping="Wrap"
+                                       Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                       Style="{StaticResource CaptionTextBlockStyle}" />
+                            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap"
+                                       Text="A key combination, or the middle or a side mouse button (X1 is usually Back, X2 Forward), with Ctrl, Alt, Shift or Win if you like. The trigger only starts voice input; apps in the list below never see it." />
+                        </StackPanel>
+
+                        <ToggleSwitch x:Name="VoiceFixSwitch" Header="Fix grammar and punctuation" Toggled="Voice_Toggled" />
+                        <TextBlock Style="{StaticResource Muted}" Margin="0,-8,0,0" TextWrapping="Wrap"
+                                   Text="Also leaves out filler words and false starts. Off: written down word for word." />
+                        <ToggleSwitch x:Name="VoiceReadySwitch" Header="Keep the microphone ready" Toggled="Voice_Toggled" />
+                        <TextBlock Style="{StaticResource Muted}" Margin="0,-8,0,0" TextWrapping="Wrap"
+                                   Text="Keeps the half second before you press the trigger, so a word started with the press is not cut. The microphone stays open while voice input is on (Windows shows that it is in use); nothing is kept longer than half a second or sent until you press the trigger." />
+                        <ToggleSwitch x:Name="VoiceEscSwitch" Header="Esc cancels a recording" Toggled="Voice_Toggled" />
+                        <ToggleSwitch x:Name="VoiceBeepSwitch" Header="Beep when a recording starts and stops" Toggled="Voice_Toggled" />
+                        <ToggleSwitch x:Name="VoiceSpaceSwitch" Header="Add a space after the text" Toggled="Voice_Toggled" />
+                        <TextBlock Style="{StaticResource Muted}" Margin="0,-8,0,0" TextWrapping="Wrap"
+                                   Text="Handy when you dictate several sentences one after another." />
+                        <TextBlock x:Name="VoiceNote" Style="{StaticResource Muted}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="VoiceKeyWarning" Visibility="Collapsed" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                   Text="Voice input needs a Gemini API key, also when LM Studio is your provider." />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Advanced -->
+            <StackPanel Spacing="8">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Advanced" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Style="{StaticResource Muted}" Text="Optional. The defaults work for most people." />
+                </StackPanel>
+
+                <Expander x:Name="FallbackExpander" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                    <Expander.Header>
+                        <Grid>
+                            <TextBlock Text="Fallback provider" VerticalAlignment="Center" />
+                            <TextBlock x:Name="FallbackSummary" Text="None" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Grid>
+                    </Expander.Header>
+                    <StackPanel Spacing="14">
+                        <ComboBox x:Name="FallbackProviderBox" HorizontalAlignment="Stretch" SelectionChanged="Provider_Changed" />
+                        <ComboBox x:Name="FallbackModelBox" Header="Fallback model" HorizontalAlignment="Stretch" Visibility="Collapsed"
+                                  SelectionChanged="Setting_Changed" />
+                        <StackPanel x:Name="FallbackLmSection" Spacing="14" Visibility="Collapsed">
+                            <TextBox x:Name="FallbackLmUrlBox" Header="Fallback server URL" PlaceholderText="http://localhost:1234" TextChanged="Text_Changed" />
+                            <TextBox x:Name="FallbackLmModelBox" Header="Fallback model identifier" PlaceholderText="Use the model loaded on the server" TextChanged="Text_Changed" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Muted}"
+                                   Text="Used when the primary model fails or reaches its budget. If custom budgets are enabled, configure the fallback budget too." />
+                    </StackPanel>
+                </Expander>
+
+                <Expander x:Name="LimitsExpander" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                    <Expander.Header>
+                        <Grid>
+                            <TextBlock Text="Model limits &amp; budgets" VerticalAlignment="Center" />
+                            <TextBlock x:Name="LimitsSummary" Text="Off" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Grid>
+                    </Expander.Header>
+                    <StackPanel Spacing="12">
+                        <ToggleSwitch x:Name="LimitsSwitch" Header="Enable custom budget limits" Toggled="LimitsSwitch_Toggled" />
+                        <TextBlock Style="{StaticResource Muted}" Margin="0,-6,0,0"
+                                   Text="Turn off to use models without setting personal budgets. Provider limits and rate-limit cooldowns still apply." />
+                        <ComboBox x:Name="LimitsModelBox" Header="Model to configure" HorizontalAlignment="Stretch" SelectionChanged="LimitsModel_Changed" />
+                        <TextBlock x:Name="LimitsAutomatic" Style="{StaticResource Muted}" />
+                        <StackPanel x:Name="LimitsGeminiHelp">
+                            <TextBlock Style="{StaticResource Muted}"
+                                       Text="Input/output limits load automatically with your API key. For custom budgets, copy your project's active rates from Google AI Studio." />
+                            <HyperlinkButton Content="Open rate limits in Google AI Studio" Padding="0,4,0,4"
+                                             NavigateUri="https://aistudio.google.com/rate-limit?timeRange=last-28-days" />
+                        </StackPanel>
+                        <TextBlock x:Name="LimitsLocalHelp" Style="{StaticResource Muted}" Visibility="Collapsed"
+                                   Text="Use personal budgets for your local server. Token usage is estimated conservatively from text size. Set max input below the loaded context window, leaving room for the output cap. A different server-default model needs its limits updated here." />
+                        <Grid x:Name="LimitsFields" ColumnSpacing="12" RowSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBox x:Name="LimitRpm" Header="Requests / minute" InputScope="Number" />
+                            <TextBox x:Name="LimitRpd" Grid.Column="1" Header="Requests / day" InputScope="Number" />
+                            <TextBox x:Name="LimitTpm" Grid.Column="2" Header="Input tokens / minute" InputScope="Number" />
+                            <TextBox x:Name="LimitTpd" Grid.Row="1" Header="Input tokens / day" PlaceholderText="Optional" InputScope="Number" />
+                            <TextBox x:Name="LimitMaxInput" Grid.Row="1" Grid.Column="1" Header="Max input / request" InputScope="Number" />
+                            <TextBox x:Name="LimitMaxOutput" Grid.Row="1" Grid.Column="2" Header="Max output / reply" InputScope="Number" />
+                        </Grid>
+                        <TextBlock x:Name="LimitsUsage" Style="{StaticResource Muted}" />
+                        <TextBlock Style="{StaticResource Muted}"
+                                   Text="Counts cover this app on this PC only, including prompts and context. Other apps may share your project quota. Daily budgets reset at midnight Pacific time. Failed attempts count too. For unlimited provider quotas, choose a personal cap; leave daily tokens blank to disable that cap." />
+                        <TextBlock x:Name="LimitsError" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                        <Button x:Name="SaveLimitsButton" Content="Save custom budget" Style="{ThemeResource AccentButtonStyle}" Click="SaveLimits_Click" />
+                    </StackPanel>
+                </Expander>
+            </StackPanel>
+
+            <!-- Keyboard shortcuts -->
+            <StackPanel Spacing="8">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Keyboard shortcuts" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Style="{StaticResource Muted}"
+                               Text="Work in every app. Select text first, then press the shortcut. Click a field and press new keys to change it." />
+                </StackPanel>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel x:Name="HotkeyList" Spacing="10" />
+                </Border>
+                <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="A shortcut for each action">
+                    <StackPanel x:Name="ActionHotkeyList" Spacing="10" />
+                </Expander>
+                <InfoBar IsOpen="True" IsClosable="False" Severity="Informational"
+                         Message="Alt+Shift+Esc cancels a running request and leaves your text untouched. If the browser extension is installed too, these shortcuts take priority inside the browser; add the browser to &quot;Apps where it stays off&quot; above, or change the shortcuts here or there." />
+            </StackPanel>
+
+            <!-- About -->
+            <StackPanel Spacing="8">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="About" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Style="{StaticResource Muted}" Text="Free and open source, made by one developer." />
+                </StackPanel>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel Spacing="12">
+                        <TextBlock TextWrapping="Wrap"
+                                   Text="Fix Errors AI fixes spelling, grammar and tone in any app, using your own Gemini key or a local LM Studio model. If it saves you time, a GitHub star helps other people find it." />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <HyperlinkButton Content="Star on GitHub" NavigateUri="https://github.com/SanekxArcs/fix-errors-ex" />
+                            <HyperlinkButton Content="Buy me a coffee" NavigateUri="https://buymeacoffee.com/sanekxarcs" />
+                            <HyperlinkButton Content="Open an issue" NavigateUri="https://github.com/SanekxArcs/fix-errors-ex/issues" />
+                        </StackPanel>
+                        <TextBlock x:Name="DataFolder" Style="{StaticResource Muted}" IsTextSelectionEnabled="True" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

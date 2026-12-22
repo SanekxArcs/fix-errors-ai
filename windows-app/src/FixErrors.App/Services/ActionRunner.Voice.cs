@@ -1,0 +1,230 @@
+using System.Diagnostics;
+using FixErrors.Core;
+using FixErrorsAI.Native;
+using FixErrorsAI.Views;
+using Microsoft.UI.Xaml;
+
+namespace FixErrorsAI.Services;
+
+// Voice input. The trigger's presses and releases go through VoiceControl (the rules:
+// hold to talk, click to toggle, one recording at a time), which calls back here for
+// the microphone, Gemini, the paste and what the user sees.
+internal sealed partial class ActionRunner : IVoiceParts
+{
+    public const int MaxRecordingSeconds = 120;
+
+    private readonly AudioFeed _feed = new(prerollSeconds: 0.5, maxSeconds: MaxRecordingSeconds);
+    private readonly Stopwatch _recordingClock = new();
+    private MicCapture? _mic;
+    private VoiceControl? _voice;
+    private DispatcherTimer? _recordingLimit, _levelTimer;
+    private IntPtr _voiceTarget;
+    private bool _triggerActive;
+
+    private VoiceControl Voice => _voice ??= new VoiceControl(this);
+    private MicCapture Mic => _mic ??= new MicCapture(_feed);
+
+    public bool IsRecording => _voice?.State == VoiceState.Recording;
+
+    private static double Now => Environment.TickCount64 / 1000.0;
+
+    /// <summary>A trigger press or release, or Esc, from the input hooks.</summary>
+    public void OnVoiceTrigger(TriggerEdge edge, long timeMs)
+    {
+        VoiceInput? input = edge switch
+        {
+            TriggerEdge.Press => VoiceInput.Press,
+            TriggerEdge.Release => VoiceInput.Release,
+            TriggerEdge.Cancel => VoiceInput.Cancel,
+            _ => null
+        };
+        if (input == null) return;
+        var wasLatched = Voice.Latched;
+        Voice.Input(input.Value, timeMs / 1000.0);
+        // A short click turned out to start a recording that goes on: say how to end it.
+        if (!wasLatched && Voice.Latched && IsRecording) ShowRecording(latched: true);
+    }
+
+    private bool CancelRecording()
+    {
+        if (!IsRecording) return false;
+        Voice.Input(VoiceInput.Cancel, Now);
+        return true;
+    }
+
+    /// <summary>Opens or closes the always-ready microphone to match the settings.</summary>
+    public void ApplyVoiceSettings(bool triggerActive)
+    {
+        _triggerActive = triggerActive;
+        if (IsRecording) return; // applied when the recording ends
+        if (WantMicReady)
+        {
+            try { Mic.Open(); }
+            catch (Exception error) { App.Log(error); } // said again when the trigger is pressed
+        }
+        else _mic?.Close();
+    }
+
+    private bool WantMicReady => _triggerActive && store.Settings.VoiceEnabled && store.Settings.VoiceKeepMicReady;
+
+    private void CloseMicUnlessReady()
+    {
+        if (!WantMicReady) _mic?.Close();
+    }
+
+    private static void Beep(uint frequency)
+    {
+        // Beep blocks until the tone ends.
+        _ = Task.Run(() => Win32.Beep(frequency, 70));
+    }
+
+    private void ShowRecording(bool latched)
+    {
+        var settings = store.Settings;
+        var trigger = settings.GetHotkey(Catalog.HotkeyVoice);
+        var message = latched ? $"Listening… press {(trigger.Length > 0 ? trigger : "Done")} again when you are done." : "Listening… let go when you are done.";
+        if (settings.VoiceEscCancels) message += " Esc cancels.";
+        Toast.Show(ToastKind.Recording, message, 0,
+            new ToastButton("Cancel", () => Voice.Input(VoiceInput.Cancel, Now)),
+            new ToastButton("Done", () => Voice.Input(VoiceInput.Stop, Now), Accent: true));
+        Toast.SetVoice(recording: true, private_: true);
+    }
+
+    // ── IVoiceParts ─────────────────────────────────────────────────────────
+
+    bool IVoiceParts.StartRecording()
+    {
+        var settings = store.Settings;
+        if (string.IsNullOrWhiteSpace(settings.GeminiApiKey))
+        {
+            Toast.Show(ToastKind.Error, "Voice input uses Gemini. Add your Gemini API key in Settings.", 7000);
+            return false;
+        }
+        _voiceTarget = Win32.GetForegroundWindow();
+        try
+        {
+            // Already open when "keep the microphone ready" is on.
+            Mic.Open();
+        }
+        catch (Exception error)
+        {
+            Toast.Show(ToastKind.Error, error.Message, 9000);
+            return false;
+        }
+        _feed.Begin();
+        App.VoiceHook.SetRecording(true);
+        if (settings.VoiceBeep) Beep(880);
+        _recordingClock.Restart();
+
+        if (_recordingLimit == null)
+        {
+            // Reaching the length limit ends the recording as if Done was pressed.
+            _recordingLimit = new DispatcherTimer { Interval = TimeSpan.FromSeconds(MaxRecordingSeconds) };
+            _recordingLimit.Tick += (_, _) => Voice.Input(VoiceInput.Stop, Now);
+            _levelTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+            _levelTimer.Tick += (_, _) => Toast.PushLevel(_feed.Level, _recordingClock.Elapsed);
+        }
+        _recordingLimit.Start();
+        _levelTimer!.Start();
+        ShowRecording(latched: false);
+        return true;
+    }
+
+    void IVoiceParts.StopRecording(VoiceStop how)
+    {
+        _recordingLimit?.Stop();
+        _levelTimer?.Stop();
+        App.VoiceHook.SetRecording(false);
+        if (how == VoiceStop.Keep)
+        {
+            if (store.Settings.VoiceBeep) Beep(660);
+            _ = FinishRecordingAsync();
+            return;
+        }
+        _feed.End(out _);
+        CloseMicUnlessReady();
+        Toast.Show(ToastKind.Info, how == VoiceStop.Cancel ? "Cancelled. Nothing was typed." : "Nothing heard: that was too short.", 3000);
+        Toast.SetVoice(recording: false, private_: true);
+    }
+
+    void IVoiceParts.CancelFinishing()
+    {
+        if (_job is { Voice: true }) _job.Cancel.Cancel();
+    }
+
+    // ── Writing it down and typing it ───────────────────────────────────────
+
+    private async Task FinishRecordingAsync()
+    {
+        if (_job != null) { _job.Superseded = true; _job.Cancel.Cancel(); }
+        var job = new Job { Voice = true };
+        _job = job;
+        host.SetCancelHotkey(true);
+        var settings = store.Settings;
+        try
+        {
+            Toast.Show(ToastKind.Working, $"Writing it down…  ({Catalog.CancelHotkey} cancels)", 0, new ToastButton("Cancel", CancelActive));
+            Toast.SetVoice(recording: false, private_: true);
+
+            // Closing the microphone hands over the last block; one kept open delivers it a moment later.
+            if (WantMicReady) await Task.Delay(60);
+            else _mic?.Close();
+            var pcm = _feed.End(out var silent);
+            CloseMicUnlessReady();
+            if (silent)
+            {
+                Toast.Show(ToastKind.Error, "The microphone sent only silence. Check that it is not muted, and that Windows Settings → Privacy & security → Microphone lets desktop apps use it.", 10000);
+                return;
+            }
+
+            var watch = Stopwatch.StartNew();
+            var result = await ai.TranscribeAsync(Wav.FromPcm16(pcm), settings.VoiceFixGrammar, job.Cancel.Token);
+            job.Cancel.Token.ThrowIfCancellationRequested();
+            var spoken = result.Text.Trim();
+            if (spoken.Length == 0)
+            {
+                Toast.Show(ToastKind.Info, "Nothing heard. Nothing was typed.", 4000);
+                Toast.SetVoice(recording: false, private_: true);
+                return;
+            }
+            var text = settings.VoiceTrailingSpace ? spoken + " " : spoken;
+            var paste = await SelectionService.PasteAsync(_voiceTarget, text);
+            // Dictation has no "before" text.
+            Record("", spoken, Catalog.Voice, new TextRun(spoken, result.Tokens, watch.ElapsedMilliseconds), paste.Applied, paste.Error);
+            ShowOutcome(paste, text, "Typed what you said.");
+            Toast.SetVoice(recording: false, private_: true);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!job.Superseded)
+            {
+                Toast.Show(ToastKind.Info, "Cancelled. Nothing was typed.", 3000);
+                Toast.SetVoice(recording: false, private_: true);
+            }
+        }
+        catch (Exception error)
+        {
+            if (!job.Superseded) Toast.Show(ToastKind.Error, "Error: " + error.Message, 8000);
+        }
+        finally
+        {
+            if (ReferenceEquals(_job, job))
+            {
+                _job = null;
+                host.SetCancelHotkey(false);
+            }
+            job.Cancel.Dispose();
+            // The next press of the trigger may start a new recording.
+            Voice.Finished();
+        }
+    }
+
+    private void ShutdownVoice()
+    {
+        _recordingLimit?.Stop();
+        _levelTimer?.Stop();
+        _feed.End(out _);
+        _mic?.Dispose();
+        _mic = null;
+    }
+}

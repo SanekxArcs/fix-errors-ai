@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="FixErrorsAI.Views.ReplyAssistWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Padding="20,16,20,16" RowSpacing="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="Enter" Modifiers="Control" Invoked="Submit_Invoked" />
+            <KeyboardAccelerator Key="Escape" Invoked="Close_Invoked" />
+        </Grid.KeyboardAccelerators>
+
+        <StackPanel Spacing="2">
+            <TextBlock Text="Reply Assist" Style="{ThemeResource SubtitleTextBlockStyle}" />
+            <TextBlock Text="Refines your draft so it matches the tone of the conversation."
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Spacing="6">
+            <TextBlock Text="Your draft" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="10,8">
+                <TextBlock x:Name="Draft" TextWrapping="Wrap" MaxLines="5" TextTrimming="CharacterEllipsis"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Border>
+        </StackPanel>
+
+        <Grid Grid.Row="2" RowSpacing="6">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <TextBlock Text="Conversation context (optional)" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+            <TextBox x:Name="ContextBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="110"
+                     PlaceholderText="Paste the message you are replying to…"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto" />
+        </Grid>
+
+        <Grid Grid.Row="3" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Ctrl+Enter refines  ·  Esc closes" VerticalAlignment="Center"
+                       Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            <Button Grid.Column="1" Content="Cancel" Click="Cancel_Click" />
+            <Button Grid.Column="2" Content="Refine reply" Style="{ThemeResource AccentButtonStyle}" Click="Submit_Click" />
+        </Grid>
+    </Grid>
+</Window>
