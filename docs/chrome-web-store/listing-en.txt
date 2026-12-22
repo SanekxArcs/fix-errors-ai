@@ -39,6 +39,6 @@ PRIVACY
 • Your API key, settings, prompts and history are stored only in this browser (chrome.storage.local).
 • The text you select, and any context you type into Reply Assist, is sent only to the provider you chose, only when you run an action.
 • The extension runs on a page only after you use it there. It does not read pages in the background, and there are no analytics, ads or tracking.
-Privacy policy: https://sanekxarcs.github.io/fix-errors-ex/landing-page/privacy.html
+Privacy policy: https://sanekxarcs.github.io/fix-errors-ai/landing-page/privacy.html
 
 Some sites block programmatic editing. When a result can't be written back, Fix Errors AI keeps your original text and offers a "Copy result" button instead.

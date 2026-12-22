@@ -38,6 +38,6 @@ The only transfer is to the AI provider the user picked, to perform the action t
 
 ## Privacy policy URL
 
-https://sanekxarcs.github.io/fix-errors-ex/landing-page/privacy.html
+https://sanekxarcs.github.io/fix-errors-ai/landing-page/privacy.html
 
 Before submitting, check that the page is online and describes the same behaviour: the API key is stored locally; the selected text and the Reply Assist context go only to the chosen provider; History is kept locally with a limit of 50 entries and can be cleared; there are no analytics; there is no developer server.

@@ -284,7 +284,7 @@ fun SettingsTab() {
                     "LM Studio model. Settings, prompts and history stay on this phone."
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { context.openUrl("https://github.com/SanekxArcs/fix-errors-ex") }) { Text("GitHub") }
+                OutlinedButton(onClick = { context.openUrl("https://github.com/SanekxArcs/fix-errors-ai") }) { Text("GitHub") }
                 OutlinedButton(onClick = { context.openUrl("https://buymeacoffee.com/sanekxarcs") }) { Text("Buy me a coffee") }
             }
             Muted("Changes are saved automatically.")

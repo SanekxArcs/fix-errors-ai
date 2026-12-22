@@ -2,7 +2,7 @@
 
 A native Windows app (WinUI 3) that fixes, rewrites and translates the text you select **in any application**, using Google Gemini or a local LM Studio model.
 
-It is the desktop counterpart of the [Fix Errors AI browser extension](https://github.com/SanekxArcs/fix-errors-ex) and replaces the discontinued Electron app: same actions, prompts, history and mistakes dictionary, without a bundled browser engine.
+It is the desktop counterpart of the [Fix Errors AI browser extension](https://github.com/SanekxArcs/fix-errors-ai) and replaces the discontinued Electron app: same actions, prompts, history and mistakes dictionary, without a bundled browser engine.
 
 ## How it works
 

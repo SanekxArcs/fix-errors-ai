@@ -127,6 +127,6 @@ All three must be ticked; all three are true for this extension:
 
 ## Privacy policy URL
 
-`https://sanekxarcs.github.io/fix-errors-ex/landing-page/privacy.html`
+`https://sanekxarcs.github.io/fix-errors-ai/landing-page/privacy.html`
 
 Must be live before you submit — see the checklist in `STORE_LISTING.md`.

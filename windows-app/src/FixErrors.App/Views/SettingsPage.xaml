@@ -320,9 +320,9 @@
                         <TextBlock TextWrapping="Wrap"
                                    Text="Fix Errors AI fixes spelling, grammar and tone in any app, using your own Gemini key or a local LM Studio model. If it saves you time, a GitHub star helps other people find it." />
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <HyperlinkButton Content="Star on GitHub" NavigateUri="https://github.com/SanekxArcs/fix-errors-ex" />
+                            <HyperlinkButton Content="Star on GitHub" NavigateUri="https://github.com/SanekxArcs/fix-errors-ai" />
                             <HyperlinkButton Content="Buy me a coffee" NavigateUri="https://buymeacoffee.com/sanekxarcs" />
-                            <HyperlinkButton Content="Open an issue" NavigateUri="https://github.com/SanekxArcs/fix-errors-ex/issues" />
+                            <HyperlinkButton Content="Open an issue" NavigateUri="https://github.com/SanekxArcs/fix-errors-ai/issues" />
                         </StackPanel>
                         <TextBlock x:Name="DataFolder" Style="{StaticResource Muted}" IsTextSelectionEnabled="True" />
                     </StackPanel>

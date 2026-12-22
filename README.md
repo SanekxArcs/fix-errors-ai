@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/SanekxArcs/fix-errors-ex/stargazers"><img alt="GitHub stars" src="https://shieldcn.dev/github/stars/SanekxArcs/fix-errors-ex.svg?variant=secondary" /></a>
-  <a href="https://github.com/SanekxArcs/fix-errors-ex/commits/main"><img alt="Last commit" src="https://shieldcn.dev/github/last-commit/SanekxArcs/fix-errors-ex.svg?variant=secondary" /></a>
+  <a href="https://github.com/SanekxArcs/fix-errors-ai/stargazers"><img alt="GitHub stars" src="https://shieldcn.dev/github/stars/SanekxArcs/fix-errors-ai.svg?variant=secondary" /></a>
+  <a href="https://github.com/SanekxArcs/fix-errors-ai/commits/main"><img alt="Last commit" src="https://shieldcn.dev/github/last-commit/SanekxArcs/fix-errors-ai.svg?variant=secondary" /></a>
   <img alt="Extension 2.1.0" src="https://shieldcn.dev/badge/extension-2.1.0-16A34A.svg?variant=secondary&logo=googlechrome" />
   <img alt="Desktop 1.2.0" src="https://shieldcn.dev/badge/desktop-1.2.0-0078D4.svg?variant=secondary&logo=electron" />
   <img alt="Bring your own AI" src="https://shieldcn.dev/badge/AI-bring%20your%20own-F59E0B.svg?variant=secondary&logo=googlegemini" />
@@ -164,7 +164,7 @@ npm run zip
 
 The version comes from `manifest.json`; bump it and `package.json` before every upload, since the store rejects a package that is not newer than the published one. Listing copy, the privacy policy and the per-permission justifications live in [`extension for browsers/store/`](extension%20for%20browsers/store/), starting with `STORE_LISTING.md`.
 
-The privacy policy must be reachable at a public URL. Enable GitHub Pages for this repository (Settings → Pages → deploy from `main`, root) and the copy in [`landing-page/`](landing-page/) is served at `https://sanekxarcs.github.io/fix-errors-ex/landing-page/privacy.html`.
+The privacy policy must be reachable at a public URL. Enable GitHub Pages for this repository (Settings → Pages → deploy from `main`, root) and the copy in [`landing-page/`](landing-page/) is served at `https://sanekxarcs.github.io/fix-errors-ai/landing-page/privacy.html`.
 
 </details>
 
@@ -189,9 +189,9 @@ Full text: [`extension for browsers/store/PRIVACY_POLICY.md`](extension%20for%20
 
 Fix Errors AI is free, open source and built by one developer in their spare time. If it saves you time:
 
-- ⭐ **[Star the repo on GitHub](https://github.com/SanekxArcs/fix-errors-ex)**: it's free and helps other people find the project.
+- ⭐ **[Star the repo on GitHub](https://github.com/SanekxArcs/fix-errors-ai)**: it's free and helps other people find the project.
 - ☕ **[Buy me a coffee](https://buymeacoffee.com/sanekxarcs)**: keeps the updates coming.
-- 🐛 **[Open an issue](https://github.com/SanekxArcs/fix-errors-ex/issues)** to report a bug or suggest a feature.
+- 🐛 **[Open an issue](https://github.com/SanekxArcs/fix-errors-ai/issues)** to report a bug or suggest a feature.
 
 <a href="https://buymeacoffee.com/sanekxarcs"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black" /></a>
 
