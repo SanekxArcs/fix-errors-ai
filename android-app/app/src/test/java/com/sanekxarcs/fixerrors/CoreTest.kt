@@ -9,6 +9,7 @@ import com.sanekxarcs.fixerrors.update.Updater
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -100,5 +101,15 @@ class CoreTest {
         assertFalse(Updater.isNewer("1.1.0", "1.1.0"))
         assertFalse(Updater.isNewer("1.1", "1.1.0"))
         assertFalse(Updater.isNewer("1.0.9", "1.1.0"))
+    }
+
+    @Test
+    fun updaterPicksTheNewestAndroidReleaseOnly() {
+        val releases = org.json.JSONArray(
+            """[{"tag_name":"windows-v9.0.0"},{"tag_name":"v1.8.2"},{"tag_name":"android-v1.9.0"},
+                {"tag_name":"android-v1.10.0"},{"tag_name":"android-v2.0.0","prerelease":true}]"""
+        )
+        assertEquals("android-v1.10.0", Updater.newestAndroid(releases)?.getString("tag_name"))
+        assertNull(Updater.newestAndroid(org.json.JSONArray("""[{"tag_name":"windows-v9.0.0"}]""")))
     }
 }

@@ -4,7 +4,7 @@ public sealed record GeminiModel(string Id, string Label);
 
 /// <summary>
 /// Actions, default prompts and the Gemini model list. Mirrors
-/// "extension for browsers/constants.js" in the fix-errors-ex repository;
+/// "extension for browsers/constants.js" in this repository;
 /// update both when one changes.
 /// </summary>
 public static class Catalog

@@ -104,7 +104,7 @@ Around the actions:
 
 ## Install
 
-1. Download `fix-errors-ai.apk` from this repository's **Releases** page.
+1. Download `fix-errors-ai.apk` from the newest **Android** release on the [Releases page](https://github.com/SanekxArcs/fix-errors-ex/releases?q=android).
 2. Install it (see the Play Protect note below).
 3. Open the app, go to **Settings** and paste a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey).
 4. In **Settings**, tap **Open Accessibility settings** and turn on **Fix Errors AI**.
@@ -177,11 +177,11 @@ Built with Android Gradle Plugin 9.5, Gradle 9.9 and Kotlin 2.4. Gradle runs on 
 Pushing a tag builds the APK on GitHub Actions and attaches it to a new Release:
 
 ```sh
-git tag v1.3.0
-git push origin v1.3.0
+git tag android-v1.3.0
+git push origin android-v1.3.0
 ```
 
-The tag sets the version: `v1.3.0` gives versionName 1.3.0 and versionCode 10300, so each release installs over the previous one. The app's **Settings → Updates** offers the new release to everyone who has the app; this only works while this repository is public. The full checklist is in [AGENTS.md](AGENTS.md).
+The tag sets the version: `android-v1.3.0` gives versionName 1.3.0 and versionCode 10300, so each release installs over the previous one. The app's **Settings → Updates** offers the new release to everyone who has the app; this only works while this repository is public. The full checklist is in [AGENTS.md](AGENTS.md).
 
 ### Signing key
 

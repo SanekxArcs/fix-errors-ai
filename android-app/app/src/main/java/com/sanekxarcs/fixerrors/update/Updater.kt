@@ -13,6 +13,7 @@ import com.sanekxarcs.fixerrors.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -24,18 +25,20 @@ import kotlin.coroutines.coroutineContext
 class Release(val version: String, val notes: String, val apkUrl: String, val apkSize: Long, val pageUrl: String)
 
 /**
- * Updates without Google Play: the app reads the latest GitHub Release, downloads
+ * Updates without Google Play: the app reads the newest Android release on GitHub, downloads
  * its APK and hands it to Android's package installer. Android asks the user to
  * confirm, and only accepts an APK signed with the same key and a higher versionCode.
  */
 object Updater {
-    private const val REPO = "SanekxArcs/fix-errors-ex-android"
-    private const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
+    private const val REPO = "SanekxArcs/fix-errors-ex"
+    // The repository also releases the other apps, so "latest" may not be Android's.
+    private const val RELEASES = "https://api.github.com/repos/$REPO/releases?per_page=100"
+    private const val TAG_PREFIX = "android-v"
     private const val APK_NAME = "update.apk"
 
     /** The latest release if it is newer than this build, otherwise null. */
     suspend fun check(): Release? = withContext(Dispatchers.IO) {
-        val connection = open(LATEST)
+        val connection = open(RELEASES)
         connection.setRequestProperty("Accept", "application/vnd.github+json")
         try {
             when (val code = connection.responseCode) {
@@ -45,8 +48,9 @@ object Updater {
                 403, 429 -> throw IOException("GitHub is limiting requests right now. Try again in a few minutes.")
                 else -> throw IOException("GitHub answered with error $code.")
             }
-            val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-            val version = json.optString("tag_name").removePrefix("v")
+            val json = newestAndroid(JSONArray(connection.inputStream.bufferedReader().use { it.readText() }))
+                ?: throw IOException("No published Android version was found on GitHub.")
+            val version = json.optString("tag_name").removePrefix(TAG_PREFIX)
             if (!isNewer(version, BuildConfig.VERSION_NAME)) return@withContext null
             val assets = json.optJSONArray("assets")
             val apk = (0 until (assets?.length() ?: 0)).map { assets!!.getJSONObject(it) }
@@ -63,6 +67,14 @@ object Updater {
             connection.disconnect()
         }
     }
+
+    /** The Android release with the highest version, ignoring other apps, drafts and pre-releases. */
+    fun newestAndroid(releases: JSONArray): JSONObject? =
+        (0 until releases.length()).map { releases.getJSONObject(it) }
+            .filter { it.optString("tag_name").startsWith(TAG_PREFIX) && !it.optBoolean("draft") && !it.optBoolean("prerelease") }
+            .reduceOrNull { best, next ->
+                if (isNewer(next.getString("tag_name").removePrefix(TAG_PREFIX), best.getString("tag_name").removePrefix(TAG_PREFIX))) next else best
+            }
 
     /** Compares "1.2.0"-style versions number by number. */
     fun isNewer(candidate: String, current: String): Boolean {

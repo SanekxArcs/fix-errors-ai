@@ -25,14 +25,16 @@
 
 ---
 
-## Two apps, one idea
+## One idea, every platform
 
 | | What it is | Where it works |
 |---|---|---|
 | [**Browser extension**](extension%20for%20browsers/) | Chrome and Edge, Manifest V3, built with WXT | Any website: inputs, textareas, rich editors |
-| [**Desktop app**](desktop-app/) | Electron for Windows with a tray icon | Any application, through global hotkeys or a Compose window |
+| [**Windows app**](windows-app/) | Native WinUI 3 app with a tray icon | Any application, through global hotkeys or a Compose window |
+| [**Android app**](android-app/) | Kotlin and Jetpack Compose, with a floating button | Any text field on the phone |
+| [**Electron app**](desktop-app/) (discontinued) | The first Windows version, replaced by the native app | Any application |
 
-They share the same actions, the same prompts and the same "bring your own AI" model, and neither depends on the other. Install one or both.
+They share the same actions, the same prompts and the same "bring your own AI" model, and none depends on another. Install any of them.
 
 ## Why people like it
 
@@ -84,7 +86,11 @@ Select text on any page, then right-click → **AI Text Tools**, or press:
 | `Alt+Shift+R` | Review panel: edit the result before applying |
 | `Alt+Shift+Esc` | Cancel the running request; your text stays untouched |
 
-### Desktop app
+### Windows and Android
+
+See [`windows-app/README.md`](windows-app/README.md) and [`android-app/README.md`](android-app/README.md).
+
+### Electron app (discontinued)
 
 ```sh
 cd desktop-app
@@ -139,8 +145,9 @@ extension for browsers/
   store/              Chrome Web Store listing, privacy policy, permission rationale
   test/               Mock AI server, test page and Playwright end-to-end run
   zip-extension.sh    Builds the upload package
-desktop-app/
-  main/ renderer/ shared/   Electron main process, UI, shared constants
+windows-app/          Native Windows app (C#, WinUI 3) and its tests
+android-app/          Android app (Kotlin, Compose) and its tests
+desktop-app/          Discontinued Electron app
 landing-page/         Public site and hosted privacy policy for GitHub Pages
 .github/copilot-instructions.md   Architecture and data flow in depth
 ```
@@ -172,7 +179,7 @@ npm run test:e2e    # builds the extension and drives it with Playwright
 
 ## Privacy
 
-- Settings, prompts and history live on your device only: `chrome.storage.local` in the extension, `electron-store` in the desktop app.
+- Settings, prompts and history live on your device only: `chrome.storage.local` in the extension, `%LOCALAPPDATA%\FixErrorsAI` on Windows, app storage on Android.
 - Text you act on is sent only to the provider you configured: Google Gemini, or your own LM Studio server.
 - Nothing is collected, sold or shared. There are no servers in this project.
 
@@ -190,4 +197,4 @@ Fix Errors AI is free, open source and built by one developer in their spare tim
 
 ## Contributing
 
-The Gemini model list and the default prompts are duplicated in `extension for browsers/constants.js` and `desktop-app/shared/constants.js`. Update both when you change one. `.github/copilot-instructions.md` documents the architecture and data flow in more detail than this file.
+The Gemini model list and the default prompts are duplicated in `extension for browsers/constants.js`, `windows-app/src/FixErrors.Core/Catalog.cs` and `android-app/app/src/main/java/com/sanekxarcs/fixerrors/core/Constants.kt`. Update all of them when you change one. `.github/copilot-instructions.md` documents the architecture and data flow in more detail than this file.

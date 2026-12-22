@@ -1,7 +1,7 @@
 package com.sanekxarcs.fixerrors.core
 
 // The default actions, prompts and the model list mirror `extension for browsers/public/constants.js`
-// in the fix-errors-ex repository. Update both when you change one.
+// in this repository. Update both when you change one.
 
 object Actions {
     const val FIX_GRAMMAR = "fixGrammar"

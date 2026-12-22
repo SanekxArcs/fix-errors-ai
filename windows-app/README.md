@@ -67,7 +67,7 @@ Then start `publish\FixErrorsAI.exe`.
 | `src/FixErrors.App` | WinUI 3 app: windows and pages, global hotkeys, voice trigger hooks and microphone, tray icon, selection capture and paste |
 | `tests/FixErrors.Core.Tests` | Unit tests for the core library |
 
-Actions, default prompts and the model list mirror `extension for browsers/constants.js` in the extension repository. Update both when one changes.
+Actions, default prompts and the model list mirror `extension for browsers/constants.js` in this repository. Update both when one changes.
 
 ## Known limitations
 
