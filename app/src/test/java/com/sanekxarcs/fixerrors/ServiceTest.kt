@@ -18,6 +18,7 @@ import com.sanekxarcs.fixerrors.data.Store
 import com.sanekxarcs.fixerrors.service.FixAccessibilityService
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -45,6 +46,7 @@ class ServiceTest {
     fun start() {
         Store.init(ApplicationProvider.getApplicationContext())
         Store.settings = Settings()
+        Store.hiddenUntil = 0
         controller = Robolectric.buildService(FixAccessibilityService::class.java).create()
         service = controller.get()
         service.inputFocus = { focus }
@@ -98,7 +100,7 @@ class ServiceTest {
 
     /** A text field of another app. `accepts` is asked before a change is taken over. */
     private fun field(text: String, accepts: (Int) -> Boolean = { true }): AccessibilityNodeInfo {
-        val node = AccessibilityNodeInfo()
+        val node = AccessibilityNodeInfo.obtain(View(service))
         node.packageName = "com.example.chat"
         node.isEditable = true
         node.text = text
@@ -221,5 +223,96 @@ class ServiceTest {
         assertEquals("ghbdsn", field.text.toString())
         assertEquals("привіт", clipboard())
         assertTrue(messages().none { it.contains("Layout fixed!") })
+    }
+
+    // ── Undo ─────────────────────────────────────────────────────────────────
+
+    private fun tap(label: String) = views().flatMap(::allViews).filterIsInstance<TextView>().first { it.text.toString() == label }.performClick()
+
+    @Test
+    fun undoPutsTheTextBack() {
+        val field = field("ghbdsn")
+        focus = field
+        event()
+        fixLayout()
+        waitUntil("the message") { "Undo" in messages() }
+        assertTrue(service.canUndo())
+        // More was typed in the meantime. That stays.
+        field.text = "привіт, Tom"
+        tap("Undo")
+        waitUntil("the text is back") { field.text.toString() == "ghbdsn, Tom" }
+        assertFalse(service.canUndo())
+    }
+
+    @Test
+    fun undoAfterTheTextIsGoneCopiesIt() {
+        val field = field("ghbdsn")
+        focus = field
+        event()
+        fixLayout()
+        waitUntil("the message") { "Undo" in messages() }
+        field.text = "something else"
+        tap("Undo")
+        waitUntil("the error") { messages().any { it.startsWith("Not undone") } }
+        assertEquals("something else", field.text.toString())
+        assertEquals("ghbdsn", clipboard())
+    }
+
+    // ── Hiding the button ────────────────────────────────────────────────────
+
+    /** Drags the button onto the target with this text and lets go. */
+    private fun dropOn(target: String) {
+        val button = button()!!
+        touch(button, MotionEvent.ACTION_DOWN)
+        touch(button, MotionEvent.ACTION_MOVE, 200f, 200f)
+        val zone = views().flatMap(::allViews).filterIsInstance<TextView>().first { target in it.text }
+        val row = zone.parent as View
+        row.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        row.layout(0, 0, 1080, row.measuredHeight)
+        val place = IntArray(2).also(row::getLocationOnScreen)
+        val x = place[0] + zone.left + zone.width / 2f
+        val y = place[1] + zone.top + zone.height / 2f
+        touch(button, MotionEvent.ACTION_MOVE, x, y)
+        touch(button, MotionEvent.ACTION_UP, x, y)
+        pass(1000)
+    }
+
+    @Test
+    fun buttonCanBeHiddenInOneApp() {
+        focus = field("text")
+        event()
+        dropOn("Not in")
+        assertEquals(listOf("com.example.chat"), Store.settings.hiddenApps)
+        assertNull(button())
+        focus = field("text").apply { packageName = "com.example.mail" }
+        event()
+        assertNotNull(button())
+    }
+
+    @Test
+    fun buttonCanBeHiddenForAWhile() {
+        focus = field("text")
+        event()
+        dropOn("Hide for")
+        assertNull(button())
+        assertTrue(Store.hiddenUntil > System.currentTimeMillis())
+        tap("Undo")
+        pass(1000)
+        assertNotNull(button())
+    }
+
+    @Test
+    fun draggingElsewhereOnlyMovesTheButton() {
+        focus = field("text")
+        event()
+        val button = button()!!
+        touch(button, MotionEvent.ACTION_DOWN)
+        touch(button, MotionEvent.ACTION_MOVE, -300f, 200f)
+        assertTrue(messages().any { "Not in" in it })
+        touch(button, MotionEvent.ACTION_UP, -300f, 200f)
+        event()
+        assertNotNull(button())
+        assertTrue(messages().none { "Not in" in it })
+        assertTrue(Store.settings.hiddenApps.isEmpty())
     }
 }

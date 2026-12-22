@@ -28,6 +28,8 @@ data class Settings(
     // the whole field unless part of it is selected.
     val autoSelectAll: Boolean = true,
     val bubbleEnabled: Boolean = true,
+    /** Package names of the apps the button stays out of. */
+    val hiddenApps: List<String> = emptyList(),
     // Look of the app: a theme id from ui/Theme.kt and "system", "light" or "dark".
     val theme: String = "brand",
     val themeMode: String = "system",
@@ -62,6 +64,7 @@ data class Settings(
         .put("requestTimeoutSeconds", requestTimeoutSeconds)
         .put("autoSelectAll", autoSelectAll)
         .put("bubbleEnabled", bubbleEnabled)
+        .put("hiddenApps", JSONArray(hiddenApps))
         .put("theme", theme)
         .put("themeMode", themeMode)
         .put("bubbleSize", bubbleSize)
@@ -99,6 +102,7 @@ data class Settings(
                 requestTimeoutSeconds = json.optInt("requestTimeoutSeconds", defaults.requestTimeoutSeconds),
                 autoSelectAll = json.optBoolean("autoSelectAll", defaults.autoSelectAll),
                 bubbleEnabled = json.optBoolean("bubbleEnabled", defaults.bubbleEnabled),
+                hiddenApps = json.optJSONArray("hiddenApps")?.let { list -> (0 until list.length()).map { list.optString(it) }.filter { it.isNotEmpty() } }.orEmpty(),
                 theme = json.optString("theme", defaults.theme),
                 themeMode = json.optString("themeMode", defaults.themeMode),
                 bubbleSize = json.optInt("bubbleSize", defaults.bubbleSize).coerceIn(BUBBLE_SIZES),

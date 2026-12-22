@@ -163,6 +163,11 @@ private fun HistoryCard(entry: HistoryEntry) {
             Text(texts.fixed, style = MaterialTheme.typography.bodyMedium, maxLines = lines, overflow = TextOverflow.Ellipsis)
             Row {
                 Spacer(Modifier.weight(1f))
+                if (entry.original.isNotEmpty()) {
+                    TextButton(onClick = {
+                        if (context.copyText(entry.original)) context.toast("Copied.")
+                    }) { Text("Copy original") }
+                }
                 TextButton(onClick = {
                     if (context.copyText(entry.fixed)) context.toast("Copied.")
                 }) { Text("Copy result") }

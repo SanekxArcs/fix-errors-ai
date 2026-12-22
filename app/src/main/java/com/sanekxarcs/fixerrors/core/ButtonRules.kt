@@ -9,6 +9,8 @@ class FieldState(
     /** The screen being typed in belongs to this app. */
     val ownApp: Boolean = false,
     val screenLocked: Boolean = false,
+    /** The user hid the button: in this app, or everywhere for a while. */
+    val hidden: Boolean = false,
 )
 
 object ButtonRules {
@@ -17,7 +19,7 @@ object ButtonRules {
      * But then nobody says whether it is a password, so not on the lock screen.
      */
     fun shouldShow(state: FieldState): Boolean = when {
-        state.password || state.ownApp -> false
+        state.password || state.ownApp || state.hidden -> false
         state.textField -> true
         else -> state.keyboardOpen && !state.screenLocked
     }

@@ -1,13 +1,16 @@
 package com.sanekxarcs.fixerrors.ui
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.PowerManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
@@ -48,11 +51,26 @@ fun SettingsTab() {
 
     // The accessibility switch lives in system settings; check it while this screen is open.
     var serviceOn by remember { mutableStateOf(FixAccessibilityService.isEnabled(context)) }
+    // On in the settings but not started by Android. Right after opening the app that is normal for a moment.
+    var stopped by remember { mutableStateOf(false) }
+    var hiddenUntil by remember { mutableLongStateOf(Store.hiddenUntil) }
+    var batteryLimited by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
+        var missing = 0
         while (true) {
             serviceOn = FixAccessibilityService.isEnabled(context)
+            missing = if (serviceOn && FixAccessibilityService.instance == null) missing + 1 else 0
+            stopped = missing > 3
+            hiddenUntil = Store.hiddenUntil
+            // The button can be hidden in an app while this screen is open in the background.
+            settings = Store.settings
+            batteryLimited = (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(context.packageName).not()
             delay(1000)
         }
+    }
+    fun openSystem(intent: Intent) {
+        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { context.toast("This phone has no such settings screen.") }
     }
 
     Column(
@@ -67,7 +85,11 @@ fun SettingsTab() {
         // ── Floating button ──────────────────────────────────────────────────
         SectionHeader("Floating button", "Fix text inside any app without leaving it.")
         SectionCard {
-            if (serviceOn) {
+            if (stopped) {
+                Text("Android has stopped the floating button", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
+                Muted("It is switched on in the Accessibility settings, but it is not running. Switch “Fix Errors AI” off and on again there.")
+                Button(onClick = { openSystem(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility settings") }
+            } else if (serviceOn) {
                 Text("The floating button is on.", color = successColor(), style = MaterialTheme.typography.bodyLarge)
             } else {
                 Text("The floating button is off", style = MaterialTheme.typography.titleSmall)
@@ -94,6 +116,20 @@ fun SettingsTab() {
                     }
                 }) { Text("Open App info") }
             }
+            if (serviceOn && batteryLimited) {
+                Muted("If the button disappears after a while, Android may be stopping the app to save battery. Find “Fix Errors AI” in the battery list and allow it to run in the background.")
+                OutlinedButton(onClick = { openSystem(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }) { Text("Open battery settings") }
+            }
+            val minutesHidden = ceil((hiddenUntil - System.currentTimeMillis()) / 60_000.0).toInt()
+            if (minutesHidden > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Hidden for $minutesHidden more min", modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        Store.hiddenUntil = 0
+                        hiddenUntil = 0
+                    }) { Text("Show now") }
+                }
+            }
             HorizontalDivider()
             SwitchRow(
                 "Show the floating button",
@@ -107,8 +143,21 @@ fun SettingsTab() {
                 { update(settings.copy(autoSelectAll = it)) },
                 "When nothing is selected, a tap fixes all the text in the field. Selected text always wins.",
             )
-            Muted("Tap: fix spelling and grammar. Hold: all actions, review and Reply Assist. Drag: move the button. Tap while it is working: cancel.")
+            Muted("Tap: fix spelling and grammar. Hold: all actions, review and Reply Assist. Drag: move the button, or drop it on a target at the bottom to hide it. Tap while it is working: cancel.")
             Muted("Its size, shape and picture are under “Button look” below.")
+            if (settings.hiddenApps.isNotEmpty()) {
+                HorizontalDivider()
+                Text("Hidden in these apps", style = MaterialTheme.typography.bodyLarge)
+                for (app in settings.hiddenApps) {
+                    val name = remember(app) {
+                        runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(app, 0)).toString() } }.getOrDefault(app)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { update(settings.copy(hiddenApps = settings.hiddenApps - app)) }) { Text("Show again") }
+                    }
+                }
+            }
         }
 
         // ── Provider ─────────────────────────────────────────────────────────

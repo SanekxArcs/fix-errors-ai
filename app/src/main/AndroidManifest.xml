@@ -8,6 +8,14 @@
     <!-- In-app updates from GitHub Releases: the user allows it once in system settings. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- To show the names of the apps the button is hidden in. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <!-- usesCleartextTraffic: LM Studio on the home network is plain http. -->
     <application
         android:name=".App"

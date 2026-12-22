@@ -64,6 +64,14 @@ object Store {
         get() = prefs.getInt("bubbleY", -1)
         set(value) = prefs.edit().putInt("bubbleY", value).apply()
 
+    /** The button is hidden everywhere until this moment (wall clock, ms). 0: not hidden. */
+    var hiddenUntil: Long
+        get() = prefs.getLong("hiddenUntil", 0)
+        set(value) {
+            prefs.edit().putLong("hiddenUntil", value).apply()
+            changed()
+        }
+
     // ── Actions and prompts ──────────────────────────────────────────────────
 
     /** The user's action list, in menu order. Starts as the defaults. */

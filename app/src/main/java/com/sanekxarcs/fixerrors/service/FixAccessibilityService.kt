@@ -81,7 +81,11 @@ class FixAccessibilityService : AccessibilityService() {
 
     private class PendingRetry(val target: FieldTarget, val action: String, val context: String)
 
-    private class ApplyOutcome(val replaced: Boolean, val error: String? = null)
+    /** @param start where the replaced part begins in the field. */
+    private class ApplyOutcome(val replaced: Boolean, val error: String? = null, val start: Int = 0)
+
+    /** The last change that was written: `target` is what is in the field now, `before` what was there. */
+    private class LastEdit(val target: FieldTarget, val before: String)
 
     /** A button inside the status message, such as "Try again". */
     private class PillAction(val label: String, val onTap: () -> Unit)
@@ -93,6 +97,8 @@ class FixAccessibilityService : AccessibilityService() {
         @Volatile
         var instance: FixAccessibilityService? = null
             private set
+
+        const val HIDE_MINUTES = 15
 
         fun isEnabled(context: Context): Boolean {
             val enabled = android.provider.Settings.Secure.getString(
@@ -125,6 +131,11 @@ class FixAccessibilityService : AccessibilityService() {
     private var job: Job? = null
     private var menuTarget: FieldTarget? = null
     private var pendingRetry: PendingRetry? = null
+    private var lastEdit: LastEdit? = null
+
+    /** The app being typed in, for "Hide in this app". */
+    private var currentApp: String? = null
+    private var dropZones: DropZones? = null
 
     private var focusCheckPending = false
     private val focusCheck = Runnable {
@@ -132,6 +143,7 @@ class FixAccessibilityService : AccessibilityService() {
         checkFocus()
     }
     private val settledCheck = Runnable { checkFocus() }
+    private val hiddenEnds = Runnable { scheduleFocusCheck() }
     private val hidePill = Runnable { removePill() }
 
     // ── Lifecycle ────────────────────────────────────────────────────────────
@@ -235,6 +247,12 @@ class FixAccessibilityService : AccessibilityService() {
         val textField = node != null && isTextField(node)
         val keyboard = !textField && keyboardOpen()
         val app = node?.packageName ?: runCatching { rootInActiveWindow?.packageName }.getOrNull()
+        if (node != null || keyboard) currentApp = app?.toString()
+        val hiddenFor = Store.hiddenUntil - System.currentTimeMillis()
+        if (hiddenFor > 0) {
+            handler.removeCallbacks(hiddenEnds)
+            handler.postDelayed(hiddenEnds, hiddenFor)
+        }
         val wanted = ButtonRules.shouldShow(
             FieldState(
                 textField = textField,
@@ -243,6 +261,7 @@ class FixAccessibilityService : AccessibilityService() {
                 keyboardOpen = keyboard,
                 ownApp = app?.toString() == packageName,
                 screenLocked = keyboard && (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked,
+                hidden = hiddenFor > 0 || app?.toString() in Store.settings.hiddenApps,
             )
         )
         val busy = job?.isActive == true || voiceJob?.isActive == true || recorder.isRecording
@@ -387,6 +406,8 @@ class FixAccessibilityService : AccessibilityService() {
                     if (!dragging && !longPressed && (abs(dx) > slop || abs(dy) > slop)) {
                         dragging = true
                         handler.removeCallbacks(longPress)
+                        removePill()
+                        dropZones = DropZones(this, windowManager, currentApp?.let(::appLabel))
                     }
                     if (dragging) {
                         val screen = resources.displayMetrics
@@ -394,11 +415,17 @@ class FixAccessibilityService : AccessibilityService() {
                         params.y = (startY + dy).coerceIn(0, maxOf(0, screen.heightPixels - size))
                         runCatching { windowManager.updateViewLayout(view, params) }
                         placeMic()
+                        if (dropZones?.hover(event.rawX, event.rawY) == true) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(longPress)
-                    if (dragging) {
+                    val drop = dropZones?.close()
+                    dropZones = null
+                    if (dragging && drop != null && event.actionMasked == MotionEvent.ACTION_UP) {
+                        // The old place is kept for when the button comes back.
+                        hideByUser(drop)
+                    } else if (dragging) {
                         Store.bubbleX = params.x
                         Store.bubbleY = params.y
                     } else if (!longPressed && event.actionMasked == MotionEvent.ACTION_UP) {
@@ -438,7 +465,30 @@ class FixAccessibilityService : AccessibilityService() {
         placeMic()
     }
 
+    private fun appLabel(app: String): String = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(app, 0)).toString()
+    }.getOrDefault(app)
+
+    /** The button was dropped on one of the two "hide" targets. */
+    private fun hideByUser(drop: DropZones.Drop) {
+        val app = currentApp
+        hideBubble()
+        if (drop == DropZones.Drop.THIS_APP && app != null) {
+            Store.settings = Store.settings.copy(hiddenApps = (Store.settings.hiddenApps + app).distinct())
+            showPill("The button stays out of ${appLabel(app)}. You can change this in Settings.", Look.Kind.INFO, errorMs(6000), listOf(
+                PillAction("Undo") { Store.settings = Store.settings.copy(hiddenApps = Store.settings.hiddenApps - app) },
+            ))
+        } else {
+            Store.hiddenUntil = System.currentTimeMillis() + HIDE_MINUTES * 60_000L
+            showPill("The button is hidden for $HIDE_MINUTES minutes.", Look.Kind.INFO, errorMs(6000), listOf(
+                PillAction("Undo") { Store.hiddenUntil = 0 },
+            ))
+        }
+    }
+
     private fun hideBubble() {
+        dropZones?.close()
+        dropZones = null
         if (recorder.isRecording) {
             recorder.cancel()
             removePill()
@@ -612,10 +662,11 @@ class FixAccessibilityService : AccessibilityService() {
             }
             val (piece, _) = TextOps.insertAt(current, start, end, spoken)
             error = writeField(node, current, start, end, piece)
+            if (error == null) rememberEdit(node, start, current.substring(start, end), piece)
         }
         Processor.record("", spoken, Actions.VOICE, error == null, error, tokens, responseTimeMs)
         if (error == null) {
-            showPill("Typed what you said.", Look.Kind.SUCCESS, doneMs())
+            showPill("Typed what you said.", Look.Kind.SUCCESS, doneMs(), undoAction())
         } else {
             copyToClipboard(spoken)
             showPill("Not typed: $error The text was copied — paste it where you need it.", Look.Kind.ERROR, errorMs(9000))
@@ -875,10 +926,46 @@ class FixAccessibilityService : AccessibilityService() {
         val outcome = applyText(target, fixed)
         Processor.record(historyOriginal, fixed, action, outcome.replaced, outcome.error, tokens, responseTimeMs)
         if (outcome.replaced) {
-            showPill(Processor.doneMessage(action, target.original, fixed), Look.Kind.SUCCESS, doneMs())
+            rememberEdit(target.node, outcome.start, target.original, fixed)
+            showPill(Processor.doneMessage(action, target.original, fixed), Look.Kind.SUCCESS, doneMs(), undoAction())
         } else {
             copyToClipboard(fixed)
             showPill("Not applied: ${outcome.error} The result was copied — paste it where you need it.", Look.Kind.ERROR, errorMs(9000))
+        }
+    }
+
+    private fun rememberEdit(node: AccessibilityNodeInfo, start: Int, before: String, after: String) {
+        // Nothing changed, or nothing left to look for in the field.
+        lastEdit = if (before == after || after.isEmpty()) null
+        else LastEdit(FieldTarget(node, start, start + after.length, after), before)
+    }
+
+    private fun undoAction(): List<PillAction> =
+        if (lastEdit == null) emptyList() else listOf(PillAction("Undo") { undo() })
+
+    /** For the action panel: the field it was opened for still has a change to take back. */
+    fun canUndo(): Boolean = lastEdit != null && lastEdit?.target?.node == menuTarget?.node
+
+    /** Called by the panel, which closes first. */
+    fun undoFromMenu() {
+        handler.postDelayed({ undo() }, 250)
+    }
+
+    /** Puts back the text from before the last change, also when more was typed around it since. */
+    private fun undo() {
+        val edit = lastEdit ?: return
+        if (job?.isActive == true || voiceJob?.isActive == true) return
+        lastEdit = null
+        scope.launch {
+            val outcome = applyText(edit.target, edit.before)
+            if (outcome.replaced) {
+                showPill("Your text is back.", Look.Kind.INFO, 2500)
+            } else if (edit.before.isEmpty()) {
+                showPill("Not undone: ${outcome.error}", Look.Kind.ERROR, errorMs(6000))
+            } else {
+                copyToClipboard(edit.before)
+                showPill("Not undone: ${outcome.error} Your earlier text was copied — paste it where you need it.", Look.Kind.ERROR, errorMs(9000))
+            }
         }
     }
 
@@ -899,7 +986,7 @@ class FixAccessibilityService : AccessibilityService() {
             end = first + target.original.length
         }
         val error = writeField(node, current, start, end, fixed)
-        return ApplyOutcome(error == null, error)
+        return ApplyOutcome(error == null, error, start)
     }
 
     /**

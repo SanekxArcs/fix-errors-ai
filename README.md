@@ -63,7 +63,7 @@ The Android version of [Fix Errors AI](https://github.com/SanekxArcs/fix-errors-
 
 | Where | How |
 |---|---|
-| **Floating button** | **Tap** fixes spelling and grammar in the field, or only in the selected text. **Hold** opens every action, the review panel and Reply Assist. **Drag** moves the button. **Tap while it is working** cancels. |
+| **Floating button** | **Tap** fixes spelling and grammar in the field, or only in the selected text. **Hold** opens every action, the review panel and Reply Assist. **Drag** moves the button; drop it on a target at the bottom of the screen to hide it for 15 minutes or in that app. **Tap while it is working** cancels. |
 | **Microphone button** (beta, off by default) | **Hold** it and speak, then let go, or **tap** once to start and again to finish. Gemini writes down what you said, fixes the grammar, and it is typed at the cursor. |
 | **Text selection menu** | Select text in any app and pick **Fix grammar (AI)** or **AI Text Tools** next to Copy and Paste. |
 | **Share** | Share text from any app to Fix Errors AI to open it in the review panel. |
@@ -90,6 +90,7 @@ Everything the browser extension does. The list starts with the same actions and
 Around the actions:
 
 - **Review before applying.** See the result, edit it, run another action on it, then apply.
+- **Undo.** A tap in the result message puts your text back, and so does the menu later on.
 - **Your own action list.** Rename, rewrite, reorder or delete any action, add prompts and translations of your own, and restore the defaults when you want them back.
 - **Your own look.** Themes for light and dark (the extension's colours, black and white, violet, Material You); the floating button's size, opacity, shape and picture; where the result message shows, its colours, text size and time on screen.
 - **Fallback provider.** If Gemini fails, the request goes to LM Studio, or the other way round.

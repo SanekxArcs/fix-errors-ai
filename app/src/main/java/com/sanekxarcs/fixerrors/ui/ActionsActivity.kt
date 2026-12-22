@@ -180,6 +180,12 @@ class ActionsActivity : ComponentActivity() {
             when (val current = screen) {
                 is Screen.Menu -> MenuScreen(
                     text = request.text,
+                    onUndo = if (request.sink == SINK_FIELD && service?.canUndo() == true) {
+                        {
+                            service.undoFromMenu()
+                            finish()
+                        }
+                    } else null,
                     onReview = { screen = Screen.Review(Actions.FIX_GRAMMAR, true, null) },
                     onReply = { screen = Screen.Reply },
                     onAction = { runDirect(it) },
@@ -317,10 +323,11 @@ private fun MenuItem(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MenuScreen(text: String, onReview: () -> Unit, onReply: () -> Unit, onAction: (String) -> Unit, onOpenApp: () -> Unit) {
+private fun MenuScreen(text: String, onUndo: (() -> Unit)?, onReview: () -> Unit, onReply: () -> Unit, onAction: (String) -> Unit, onOpenApp: () -> Unit) {
     SheetTitle("AI Text Tools", "Pick what to do with this text.")
     TextPreview(text)
     Column {
+        if (onUndo != null) MenuItem("Undo the last change", onUndo)
         MenuItem("Review before applying…", onReview)
         HorizontalDivider()
         // The user's own list, in their order: Settings → Prompts.
