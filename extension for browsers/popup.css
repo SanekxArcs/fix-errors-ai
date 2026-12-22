@@ -228,6 +228,8 @@ body {
   line-height: var(--leading-snug);
   color: hsl(var(--muted-foreground));
 }
+.text-muted a { color: hsl(var(--primary)); }
+.text-muted a:hover { color: hsl(var(--foreground)); }
 
 /* ── Card ─────────────────────────────────────────────────────────────── */
 .card {
