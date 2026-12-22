@@ -190,10 +190,10 @@ Full text: [`extension for browsers/store/PRIVACY_POLICY.md`](extension%20for%20
 Fix Errors AI is free, open source and built by one developer in their spare time. If it saves you time:
 
 - ⭐ **[Star the repo on GitHub](https://github.com/SanekxArcs/fix-errors-ai)**: it's free and helps other people find the project.
-- ☕ **[Buy me a coffee](https://buymeacoffee.com/sanekxarcs)**: keeps the updates coming.
+- 💜 **[Leave a tip](https://pay.o-d.dev/?project=fix-errors-ai)** if you like Fix Errors AI.
 - 🐛 **[Open an issue](https://github.com/SanekxArcs/fix-errors-ai/issues)** to report a bug or suggest a feature.
 
-<a href="https://buymeacoffee.com/sanekxarcs"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black" /></a>
+<a href="https://pay.o-d.dev/?project=fix-errors-ai"><img alt="Leave a tip" src="https://img.shields.io/badge/Leave%20a%20tip-6d28d9?style=for-the-badge" /></a>
 
 ## Contributing
 
