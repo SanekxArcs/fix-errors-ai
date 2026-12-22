@@ -198,3 +198,7 @@ Fix Errors AI is free, open source and built by one developer in their spare tim
 ## Contributing
 
 The Gemini model list and the default prompts are duplicated in `extension for browsers/constants.js`, `windows-app/src/FixErrors.Core/Catalog.cs` and `android-app/app/src/main/java/com/sanekxarcs/fixerrors/core/Constants.kt`. Update all of them when you change one. `.github/copilot-instructions.md` documents the architecture and data flow in more detail than this file.
+
+## License
+
+[MIT](LICENSE)
