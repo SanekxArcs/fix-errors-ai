@@ -59,7 +59,7 @@ PRIVACY BY DESIGN
 • Your API key and settings are stored only on your device (chrome.storage.local) — never on our servers, because we don't have any servers.
 • Selected text is sent only to the AI provider you configured (Google Gemini or your own local LM Studio) to produce the result.
 • Your edit history (last 500 items), your most frequent mistakes and all-time usage stats are kept locally on your device so you can review, export or clear them any time.
-• We do not collect, sell, or share your data. See our Privacy Policy for details: https://sanekxarcs.github.io/fix-errors-ex/landing-page/privacy.html
+• We do not collect, sell, or share your data. See our Privacy Policy for details: https://sanekxarcs.github.io/fix-errors-ai/landing-page/privacy.html
 
 KEYBOARD SHORTCUTS
 Fully configurable at chrome://extensions/shortcuts:
@@ -95,9 +95,9 @@ editable result, (2) the "AI Text Tools" menu, (3) the popup's History tab, and
 
 ## Before you submit
 
-- [ ] Enable GitHub Pages for `SanekxArcs/fix-errors-ex` (Settings → Pages → deploy from
+- [ ] Enable GitHub Pages for `SanekxArcs/fix-errors-ai` (Settings → Pages → deploy from
       `main`, root) so `landing-page/privacy.html` is publicly reachable, then confirm
-      `https://sanekxarcs.github.io/fix-errors-ex/landing-page/privacy.html` loads
+      `https://sanekxarcs.github.io/fix-errors-ai/landing-page/privacy.html` loads
 - [ ] Paste that URL into the dashboard's "Privacy policy" field
 - [ ] Capture and upload screenshots
 - [ ] Fill in the "Privacy practices" tab using `PERMISSIONS_JUSTIFICATION.md`

@@ -10,7 +10,7 @@ public sealed record GeminiModel(string Id, string Label);
 public static class Catalog
 {
     public const string AppName = "Fix Errors AI";
-    public const string RepositoryUrl = "https://github.com/SanekxArcs/fix-errors-ex";
+    public const string RepositoryUrl = "https://github.com/SanekxArcs/fix-errors-ai";
 
     // Flash-Lite is the sweet spot for short rewrites: fast, cheap, and more than
     // capable enough for grammar and tone work.

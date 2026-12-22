@@ -30,10 +30,11 @@ class Release(val version: String, val notes: String, val apkUrl: String, val ap
  * confirm, and only accepts an APK signed with the same key and a higher versionCode.
  */
 object Updater {
-    private const val REPO = "SanekxArcs/fix-errors-ex"
-    // The repository also releases the other apps, so "latest" may not be Android's.
+    private const val REPO = "SanekxArcs/fix-errors-ai"
+    // The repository also holds the other apps, so "latest" may not be Android's. Android's tags
+    // are plain vX.Y.Z, which versions up to 1.7.0 rely on; the other apps use windows-v… and extension-v….
     private const val RELEASES = "https://api.github.com/repos/$REPO/releases?per_page=100"
-    private const val TAG_PREFIX = "android-v"
+    private val ANDROID_TAG = Regex("""^v\d+\.\d+\.\d+$""")
     private const val APK_NAME = "update.apk"
 
     /** The latest release if it is newer than this build, otherwise null. */
@@ -50,7 +51,7 @@ object Updater {
             }
             val json = newestAndroid(JSONArray(connection.inputStream.bufferedReader().use { it.readText() }))
                 ?: throw IOException("No published Android version was found on GitHub.")
-            val version = json.optString("tag_name").removePrefix(TAG_PREFIX)
+            val version = json.optString("tag_name").removePrefix("v")
             if (!isNewer(version, BuildConfig.VERSION_NAME)) return@withContext null
             val assets = json.optJSONArray("assets")
             val apk = (0 until (assets?.length() ?: 0)).map { assets!!.getJSONObject(it) }
@@ -71,9 +72,9 @@ object Updater {
     /** The Android release with the highest version, ignoring other apps, drafts and pre-releases. */
     fun newestAndroid(releases: JSONArray): JSONObject? =
         (0 until releases.length()).map { releases.getJSONObject(it) }
-            .filter { it.optString("tag_name").startsWith(TAG_PREFIX) && !it.optBoolean("draft") && !it.optBoolean("prerelease") }
+            .filter { ANDROID_TAG.matches(it.optString("tag_name")) && !it.optBoolean("draft") && !it.optBoolean("prerelease") }
             .reduceOrNull { best, next ->
-                if (isNewer(next.getString("tag_name").removePrefix(TAG_PREFIX), best.getString("tag_name").removePrefix(TAG_PREFIX))) next else best
+                if (isNewer(next.getString("tag_name").removePrefix("v"), best.getString("tag_name").removePrefix("v"))) next else best
             }
 
     /** Compares "1.2.0"-style versions number by number. */

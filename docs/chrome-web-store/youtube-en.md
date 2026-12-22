@@ -27,7 +27,7 @@ Alternatives:
 Fix Errors AI fixes, rewrites and translates the text you select on any website, right where you typed it. No copying into a separate chat window and back.
 
 👉 Install for Chrome: <CHROME_WEB_STORE_URL>
-⭐ Source code: https://github.com/SanekxArcs/fix-errors-ex
+⭐ Source code: https://github.com/SanekxArcs/fix-errors-ai
 
 Select text in an email, chat or comment box, then pick an action from the right-click menu or press a shortcut. The corrected version replaces your selection in place.
 
@@ -52,8 +52,8 @@ CHAPTERS
 0:28 Reply Assist
 0:39 Keyboard layout fix, history & privacy
 
-Privacy policy: https://sanekxarcs.github.io/fix-errors-ex/landing-page/privacy.html
-Issues & feedback: https://github.com/SanekxArcs/fix-errors-ex/issues
+Privacy policy: https://sanekxarcs.github.io/fix-errors-ai/landing-page/privacy.html
+Issues & feedback: https://github.com/SanekxArcs/fix-errors-ai/issues
 
 #ChromeExtension #AIWriting #GrammarChecker
 ```
@@ -94,7 +94,7 @@ Alternatives:
 Select text anywhere, then fix it, rewrite it, translate it or reply to it, right in the page. Chrome extension that works with your own Gemini key or a local LM Studio model. No tracking.
 
 Install: <CHROME_WEB_STORE_URL>
-Code: https://github.com/SanekxArcs/fix-errors-ex
+Code: https://github.com/SanekxArcs/fix-errors-ai
 
 #Shorts #ChromeExtension #AI #Productivity #GrammarCheck
 ```

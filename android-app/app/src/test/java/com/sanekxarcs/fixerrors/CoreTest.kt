@@ -106,10 +106,10 @@ class CoreTest {
     @Test
     fun updaterPicksTheNewestAndroidReleaseOnly() {
         val releases = org.json.JSONArray(
-            """[{"tag_name":"windows-v9.0.0"},{"tag_name":"v1.8.2"},{"tag_name":"android-v1.9.0"},
-                {"tag_name":"android-v1.10.0"},{"tag_name":"android-v2.0.0","prerelease":true}]"""
+            """[{"tag_name":"windows-v9.0.0"},{"tag_name":"extension-v3.0.0"},{"tag_name":"v1.9.0"},
+                {"tag_name":"v1.10.0"},{"tag_name":"v2.0.0","prerelease":true}]"""
         )
-        assertEquals("android-v1.10.0", Updater.newestAndroid(releases)?.getString("tag_name"))
+        assertEquals("v1.10.0", Updater.newestAndroid(releases)?.getString("tag_name"))
         assertNull(Updater.newestAndroid(org.json.JSONArray("""[{"tag_name":"windows-v9.0.0"}]""")))
     }
 }
