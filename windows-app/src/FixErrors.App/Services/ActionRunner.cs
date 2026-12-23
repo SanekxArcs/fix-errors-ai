@@ -63,6 +63,9 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
                 case Catalog.HotkeyTranslit:
                     await RunOnSelectionAsync(Catalog.Translit, false);
                     break;
+                case Catalog.HotkeyUndo:
+                    await UndoLastAsync();
+                    break;
                 case Catalog.HotkeyReplyAssist:
                     await RunOnSelectionAsync(Catalog.ReplyAssist, false);
                     break;
@@ -80,7 +83,7 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
         }
         catch (Exception error)
         {
-            Toast.Show(ToastKind.Error, $"Shortcut failed: {error.Message}", 7000);
+            Toast.Show(ToastKind.Error, "Shortcut failed", error.Message, 7000);
         }
     }
 
@@ -100,9 +103,8 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
     // A shortcut that finds no text must say why, or it looks like the app is broken.
     private void WarnNothingToFix(bool autoSelectAll)
     {
-        Toast.Show(ToastKind.Error, autoSelectAll
-            ? "Nothing to fix. Click into a text field that has text in it, or select the text yourself."
-            : "Nothing selected. Select some text first, or turn on auto-select in Settings. Apps running as Administrator cannot be read.", 6000);
+        if (autoSelectAll) Toast.Show(ToastKind.Warning, "Nothing to fix", "Click into a text field that has text in it, or select the text yourself.", 6000);
+        else Toast.Show(ToastKind.Warning, "Nothing selected", "Select some text first, or turn on auto-select in Settings. Apps running as Administrator cannot be read.", 6000);
     }
 
     // The desktop version of the extension's right-click "AI Text Tools" menu.
@@ -178,7 +180,10 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
     }
 
     /// <summary>Shows the sample message from Settings, so its look can be judged in place.</summary>
-    public void ShowSampleMessage() => Toast.Show(ToastKind.Success, "Done! 2 fixes: teh → the, recieve → receive", 3000);
+    public void ShowSampleMessage() => Toast.Show(ToastKind.Success, SampleTitle, SampleDetail, 3000,
+        new ToastButton(UndoLabel, Toast.Dismiss), new ToastButton("Copy", Toast.Dismiss));
+
+    public const string SampleTitle = "2 fixes", SampleDetail = "teh → the, recieve → receive";
 
     // ── Running an action on text only ──────────────────────────────────────
 
@@ -219,15 +224,16 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
     private async Task ProcessAsync(Captured captured, string action, string context = "", RetryOverride? retry = null)
     {
         _retry = null;
+        _lastEdit = null;
         var original = captured.Text;
 
         if (action == Catalog.Translit)
         {
             var converted = Translit.Convert(original);
-            if (converted == original) { Toast.Show(ToastKind.Error, "No layout change detected.", 5000); return; }
+            if (converted == original) { Toast.Show(ToastKind.Info, "Nothing to change", "This text does not look typed in the wrong layout.", 5000); return; }
             var translitPaste = await SelectionService.PasteAsync(captured.Target, converted);
             Record(original, converted, action, new TextRun(converted, null, 0), translitPaste.Applied, translitPaste.Error);
-            ShowOutcome(translitPaste, converted, "Layout fixed!");
+            ShowOutcome(translitPaste, captured.Target, original, converted, "Layout fixed");
             return;
         }
 
@@ -240,16 +246,16 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
         try
         {
             var first = retry == null ? ai.PrimaryTarget().DisplayName : retry.Provider == "lmstudio" ? "LM Studio" : "Gemini";
-            Toast.Show(ToastKind.Working, $"Waiting for {first}…  ({Catalog.CancelHotkey} cancels)", 0, cancelButton);
+            Toast.Show(ToastKind.Working, store.Settings.ActionLabel(action), $"Waiting for {first}…  {Catalog.CancelHotkey} cancels.", 0, cancelButton);
 
             var watch = Stopwatch.StartNew();
             var result = await ai.CallConfiguredAsync(original, action, job.Cancel.Token, context, retry,
-                target => Toast.Show(ToastKind.Working, $"Trying {target.DisplayName} fallback…", 0, cancelButton));
+                target => Toast.Show(ToastKind.Working, store.Settings.ActionLabel(action), $"The first provider failed. Trying {target.DisplayName}…", 0, cancelButton));
             var run = new TextRun(result.Text, result.Tokens, watch.ElapsedMilliseconds);
 
             if (string.IsNullOrEmpty(result.Text))
             {
-                Toast.Show(ToastKind.Error, "AI returned no usable text. Original text kept.", 6000);
+                Toast.Show(ToastKind.Error, "No usable answer", "The AI returned no text. Yours was left unchanged.", 6000);
                 return;
             }
             // A cancel that arrived with the answer still means "leave my text alone".
@@ -262,11 +268,12 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
             Record(original, fixedText, action, run, paste.Applied, paste.Error);
 
             // After a grammar fix the toast names what was wrong, e.g. "teh → the".
-            ShowOutcome(paste, fixedText, action == Catalog.FixGrammar ? Learning.FixSummaryMessage(original, fixedText) : "Done!");
+            var (title, detail) = action == Catalog.FixGrammar ? Learning.FixSummary(original, fixedText) : (store.Settings.ActionLabel(action), "Text replaced.");
+            ShowOutcome(paste, captured.Target, original, fixedText, title, detail);
         }
         catch (OperationCanceledException)
         {
-            if (!job.Superseded) Toast.Show(ToastKind.Info, "Cancelled. Your text was left unchanged.", 4000);
+            if (!job.Superseded) Toast.Show(ToastKind.Info, "Cancelled", "Your text was left unchanged.", 4000);
         }
         catch (Exception error)
         {
@@ -274,13 +281,13 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
             if (AiService.IsRetryable(error))
             {
                 _retry = new PendingRetry(captured, action, context);
-                Toast.Show(ToastKind.Error, error.Message, RetryWindowMs,
-                    new ToastButton("Other model…", PickRetryModel),
-                    new ToastButton("Retry", () => _ = RetryAsync(retry), Accent: true));
+                Toast.Show(ToastKind.Error, "The AI did not answer", error.Message, RetryWindowMs,
+                    new ToastButton("Retry", () => _ = RetryAsync(retry), Accent: true),
+                    new ToastButton("Other model…", PickRetryModel));
             }
             else
             {
-                Toast.Show(ToastKind.Error, "Error: " + error.Message, 8000);
+                Toast.Show(ToastKind.Error, "Something went wrong", error.Message, 8000);
             }
         }
         finally
@@ -295,25 +302,27 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
     }
 
     // Say why a result was not applied; the Copy button keeps the result usable.
-    private void ShowOutcome(PasteOutcome paste, string fixedText, string successMessage)
+    private void ShowOutcome(PasteOutcome paste, IntPtr target, string original, string fixedText, string title, string detail = "")
     {
         switch (paste.Status)
         {
             case PasteStatus.Pasted:
-                // A message that lists corrections needs longer on screen than a bare "Done!".
-                Toast.Show(ToastKind.Success, successMessage, successMessage.Length > 24 ? 7000 : 3000);
+                var copy = new ToastButton("Copy", () => CopyFromToast(fixedText));
+                if (original == fixedText)
+                {
+                    Toast.Show(ToastKind.Success, title, detail, 3000);
+                    return;
+                }
+                Toast.Show(ToastKind.Success, title, detail, 5000, new ToastButton(UndoLabel, () => _ = UndoLastAsync()), copy);
+                OfferUndo(target, original);
                 return;
             case PasteStatus.OnClipboard:
                 // Nothing read the pasted text, so it was left on the clipboard for the user.
-                Toast.Show(ToastKind.Info, "Text is on the clipboard, press Ctrl+V. The result is saved in History.", 9000);
+                Toast.Show(ToastKind.Info, "Press Ctrl+V to paste", "The app did not take the text, so it is on the clipboard. It is also saved in History.", 9000);
                 return;
             default:
-                Toast.Show(ToastKind.Error, $"Not applied: {paste.Error} The result is saved in History.", 12000,
-                    new ToastButton("Copy result", () =>
-                    {
-                        Ui.Copy(fixedText);
-                        Toast.Show(ToastKind.Success, "Copied. Paste it where you need it.", 3000);
-                    }, Accent: true));
+                Toast.Show(ToastKind.Error, "Not applied", $"{char.ToUpperInvariant(paste.Error![0])}{paste.Error[1..]} The result is saved in History.", 12000,
+                    new ToastButton("Copy result", () => CopyFromToast(fixedText), Accent: true));
                 return;
         }
     }
@@ -333,7 +342,7 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
         var retry = _retry;
         if (retry == null)
         {
-            Toast.Show(ToastKind.Error, "This retry expired. Select the text and run the action again.", 6000);
+            Toast.Show(ToastKind.Error, "This retry expired", "Select the text and run the action again.", 6000);
             return;
         }
         // Choosing from the menu moved the focus away from the app being edited.
@@ -344,6 +353,7 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
     public void Shutdown()
     {
         ShutdownVoice();
+        _undoWatch?.Stop();
         SelectionService.Shutdown();
         _job?.Cancel.Cancel();
         _review?.Close();

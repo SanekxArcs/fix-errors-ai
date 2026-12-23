@@ -54,7 +54,7 @@ internal sealed partial class ComposePage : UserControl, IRefreshable
             App.Runner.Record(text, run.Text, action, run, applied: null);
             StatusText.Text = action == Catalog.FixGrammar
                 ? Learning.FixSummaryMessage(text, AiService.MatchEdgeWhitespace(text, run.Text))
-                : "Done!";
+                : "Done";
         }
         catch (OperationCanceledException)
         {

@@ -12,6 +12,7 @@ public partial class App : Application
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string HiddenArgument = "--hidden";
+    private const string SectionArgument = "--settings=";
     private static Mutex? _singleInstance;
 
     internal static AppStore Store { get; private set; } = null!;
@@ -62,9 +63,10 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        _singleInstance = new Mutex(true, "FixErrorsAI.SingleInstance", out var first);
+        _singleInstance = new Mutex(true, "FixErrorsAI.SingleInstance" + (AppStore.IsSeparateCopy ? ".Separate" : ""), out var first);
         if (!first)
         {
+            if (AppStore.IsSeparateCopy) Environment.Exit(0);
             // Already running in the tray: ask that instance to show its window.
             var running = Win32.FindWindowW(HostWindow.ClassName, null);
             if (running != IntPtr.Zero) Win32.PostMessageW(running, HostWindow.ShowMessage, IntPtr.Zero, IntPtr.Zero);
@@ -97,10 +99,12 @@ public partial class App : Application
         Main = new MainWindow();
         // Started with Windows: stay in the tray until asked for.
         if (!Environment.GetCommandLineArgs().Contains(HiddenArgument, StringComparer.OrdinalIgnoreCase)) Main.Activate();
+        if (Environment.GetCommandLineArgs().FirstOrDefault(argument => argument.StartsWith(SectionArgument, StringComparison.Ordinal)) is { } section)
+            Main.OpenSettings(section[SectionArgument.Length..]);
     }
 
-    /// <summary>Starts the app again, e.g. to apply a new theme.</summary>
-    internal static void Restart()
+    /// <summary>Starts the app again, e.g. to apply a new theme, on the settings section it was on.</summary>
+    internal static void Restart(string section)
     {
         var path = Environment.ProcessPath;
         Quitting = true;
@@ -110,7 +114,7 @@ public partial class App : Application
         // The new instance must not find this one still holding the single-instance lock.
         try { _singleInstance?.ReleaseMutex(); } catch (Exception) { }
         _singleInstance?.Dispose();
-        if (path != null) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = false });
+        if (path != null) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path, SectionArgument + section) { UseShellExecute = false });
         Environment.Exit(0);
     }
 
@@ -222,6 +226,8 @@ public partial class App : Application
     /// <summary>Adds or removes the app from the current user's startup programs.</summary>
     internal static bool ApplyAutoStart(bool enabled)
     {
+        // The startup entry belongs to the installed app.
+        if (AppStore.IsSeparateCopy) return true;
         try
         {
             using var key = Registry.CurrentUser.CreateSubKey(RunKey);

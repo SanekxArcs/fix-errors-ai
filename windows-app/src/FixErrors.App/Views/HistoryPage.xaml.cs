@@ -10,12 +10,14 @@ internal sealed partial class HistoryPage : UserControl, IRefreshable
 {
     // The history can hold hundreds of edits; build the cards a page at a time.
     private const int PageSize = 30;
-    private List<HistoryEntry> _history = [];
+    private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private List<HistoryEntry> _history = [], _found = [];
     private int _shown;
 
     public HistoryPage()
     {
         InitializeComponent();
+        _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); RenderList(); };
         App.Store.DataChanged += () => DispatcherQueue.TryEnqueue(() => { if (IsLoaded) Refresh(); });
     }
 
@@ -27,23 +29,48 @@ internal sealed partial class HistoryPage : UserControl, IRefreshable
         StatCount.Text = (lifetime.Count + _history.Count).ToString("N0");
         StatTime.Text = Ui.Duration(lifetime.TotalTimeMs + _history.Sum(item => item.ResponseTimeMs));
         StatTokens.Text = (lifetime.TotalTokens + _history.Sum(item => item.Tokens?.Total ?? 0)).ToString("N0");
-        ListNote.Text = $"Your last {Catalog.HistoryLimit} edits are kept, with the changes highlighted.";
         ClearButton.IsEnabled = _history.Count > 0;
+        SearchBox.Visibility = _history.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RenderList();
+    }
+
+    private void RenderList()
+    {
+        var query = SearchBox.Text.Trim();
+        bool Has(string text) => text.Contains(query, StringComparison.CurrentCultureIgnoreCase);
+        _found = query.Length == 0 ? _history
+            : _history.Where(item => Has(item.Original) || Has(item.Fixed) || Has(App.Store.Settings.ActionLabel(item.Action))).ToList();
+        ListNote.Text = query.Length == 0
+            ? $"Your last {Catalog.HistoryLimit} edits are kept, with the changes highlighted."
+            : $"{Ui.Plural(_found.Count, "edit")} found.";
 
         List.Children.Clear();
         _shown = 0;
         if (_history.Count == 0)
         {
             MoreButton.Visibility = Visibility.Collapsed;
-            List.Children.Add(EmptyState("No edits yet", "Select text in any app and run an action to see it here."));
+            List.Children.Add(EmptyState("\uE81C", "No edits yet", "Select text in any app and run an action to see it here."));
+            return;
+        }
+        if (_found.Count == 0)
+        {
+            MoreButton.Visibility = Visibility.Collapsed;
+            List.Children.Add(EmptyState("\uE721", "Nothing found", "Try a shorter word, or the name of an action."));
             return;
         }
         ShowMore();
     }
 
-    internal static FrameworkElement EmptyState(string title, string text)
+    private void Search_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
-        var panel = new StackPanel { Spacing = 4, Padding = new Thickness(0, 28, 0, 28), HorizontalAlignment = HorizontalAlignment.Center };
+        _searchTimer.Stop();
+        _searchTimer.Start();
+    }
+
+    internal static FrameworkElement EmptyState(string glyph, string title, string text)
+    {
+        var panel = new StackPanel { Spacing = 4, Padding = new Thickness(0, 40, 0, 40), HorizontalAlignment = HorizontalAlignment.Center };
+        panel.Children.Add(new FontIcon { Glyph = glyph, FontSize = 32, Margin = new Thickness(0, 0, 0, 8), Foreground = Ui.Brush("TextFillColorTertiaryBrush") });
         panel.Children.Add(new TextBlock { Text = title, HorizontalAlignment = HorizontalAlignment.Center, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         panel.Children.Add(new TextBlock { Text = text, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap, Foreground = Ui.Brush("TextFillColorSecondaryBrush") });
         return panel;
@@ -51,9 +78,9 @@ internal sealed partial class HistoryPage : UserControl, IRefreshable
 
     private void ShowMore()
     {
-        foreach (var item in _history.Skip(_shown).Take(PageSize)) List.Children.Add(BuildItem(item));
-        _shown = Math.Min(_shown + PageSize, _history.Count);
-        MoreButton.Visibility = _shown < _history.Count ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var item in _found.Skip(_shown).Take(PageSize)) List.Children.Add(BuildItem(item));
+        _shown = Math.Min(_shown + PageSize, _found.Count);
+        MoreButton.Visibility = _shown < _found.Count ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private static TextBlock ClampedText(string? brush)

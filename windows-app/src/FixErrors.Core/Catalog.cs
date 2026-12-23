@@ -146,6 +146,7 @@ public static class Catalog
     public const string HotkeyTranslit = "translit";
     public const string HotkeyToggleWindow = "toggleWindow";
     public const string HotkeyVoice = "voice";
+    public const string HotkeyUndo = "undo";
     public const string ActionHotkeyPrefix = "action:";
 
     /// <summary>The cancel shortcut is fixed and only registered while a request is running.</summary>
@@ -160,6 +161,7 @@ public static class Catalog
         (HotkeyReview, "Review before applying (selection optional)", "Alt+Shift+R"),
         (HotkeyActionMenu, "AI Text Tools menu at the cursor", "Alt+Shift+M"),
         (HotkeyTranslit, "Fix keyboard layout (UA↔EN)", "Alt+Shift+L"),
+        (HotkeyUndo, "Undo the last change", "Alt+Shift+Z"),
         // Not a registered shortcut: a key combination or mouse button watched by input hooks (VoiceTrigger).
         (HotkeyVoice, "Voice input: hold to talk, or click to start and again to finish (beta)", "Alt+Shift+V"),
         (HotkeyToggleWindow, "Show or hide the app window", ""),

@@ -82,11 +82,11 @@ internal sealed partial class ActionRunner : IVoiceParts
     {
         var settings = store.Settings;
         var trigger = settings.GetHotkey(Catalog.HotkeyVoice);
-        var message = latched ? $"Listening… press {(trigger.Length > 0 ? trigger : "Done")} again when you are done." : "Listening… let go when you are done.";
+        var message = latched ? $"Press {(trigger.Length > 0 ? trigger : "Done")} again when you are done." : "Let go when you are done.";
         if (settings.VoiceEscCancels) message += " Esc cancels.";
-        Toast.Show(ToastKind.Recording, message, 0,
-            new ToastButton("Cancel", () => Voice.Input(VoiceInput.Cancel, Now)),
-            new ToastButton("Done", () => Voice.Input(VoiceInput.Stop, Now), Accent: true));
+        Toast.Show(ToastKind.Recording, "Listening…", message, 0,
+            new ToastButton("Done", () => Voice.Input(VoiceInput.Stop, Now), Accent: true),
+            new ToastButton("Cancel", () => Voice.Input(VoiceInput.Cancel, Now)));
         Toast.SetVoice(recording: true, private_: true);
     }
 
@@ -97,7 +97,7 @@ internal sealed partial class ActionRunner : IVoiceParts
         var settings = store.Settings;
         if (string.IsNullOrWhiteSpace(settings.GeminiApiKey))
         {
-            Toast.Show(ToastKind.Error, "Voice input uses Gemini. Add your Gemini API key in Settings.", 7000);
+            Toast.Show(ToastKind.Error, "Voice input needs a key", "It uses Gemini. Add your Gemini API key in Settings.", 7000);
             return false;
         }
         _voiceTarget = Win32.GetForegroundWindow();
@@ -108,9 +108,10 @@ internal sealed partial class ActionRunner : IVoiceParts
         }
         catch (Exception error)
         {
-            Toast.Show(ToastKind.Error, error.Message, 9000);
+            Toast.Show(ToastKind.Error, "The microphone did not start", error.Message, 9000);
             return false;
         }
+        _lastEdit = null;
         _feed.Begin();
         App.VoiceHook.SetRecording(true);
         if (settings.VoiceBeep) Beep(880);
@@ -143,7 +144,7 @@ internal sealed partial class ActionRunner : IVoiceParts
         }
         _feed.End(out _);
         CloseMicUnlessReady();
-        Toast.Show(ToastKind.Info, how == VoiceStop.Cancel ? "Cancelled. Nothing was typed." : "Nothing heard: that was too short.", 3000);
+        Toast.Show(ToastKind.Info, how == VoiceStop.Cancel ? "Cancelled" : "Nothing heard", how == VoiceStop.Cancel ? "Nothing was typed." : "That was too short.", 3000);
         Toast.SetVoice(recording: false, private_: true);
     }
 
@@ -163,7 +164,7 @@ internal sealed partial class ActionRunner : IVoiceParts
         var settings = store.Settings;
         try
         {
-            Toast.Show(ToastKind.Working, $"Writing it down…  ({Catalog.CancelHotkey} cancels)", 0, new ToastButton("Cancel", CancelActive));
+            Toast.Show(ToastKind.Working, "Writing it down…", $"{Catalog.CancelHotkey} cancels.", 0, new ToastButton("Cancel", CancelActive));
             Toast.SetVoice(recording: false, private_: true);
 
             // Closing the microphone hands over the last block; one kept open delivers it a moment later.
@@ -173,7 +174,7 @@ internal sealed partial class ActionRunner : IVoiceParts
             CloseMicUnlessReady();
             if (silent)
             {
-                Toast.Show(ToastKind.Error, "The microphone sent only silence. Check that it is not muted, and that Windows Settings → Privacy & security → Microphone lets desktop apps use it.", 10000);
+                Toast.Show(ToastKind.Error, "The microphone sent only silence", "Check that it is not muted, and that Windows Settings → Privacy & security → Microphone lets desktop apps use it.", 10000);
                 return;
             }
 
@@ -183,7 +184,7 @@ internal sealed partial class ActionRunner : IVoiceParts
             var spoken = result.Text.Trim();
             if (spoken.Length == 0)
             {
-                Toast.Show(ToastKind.Info, "Nothing heard. Nothing was typed.", 4000);
+                Toast.Show(ToastKind.Info, "Nothing heard", "Nothing was typed.", 4000);
                 Toast.SetVoice(recording: false, private_: true);
                 return;
             }
@@ -191,20 +192,20 @@ internal sealed partial class ActionRunner : IVoiceParts
             var paste = await SelectionService.PasteAsync(_voiceTarget, text);
             // Dictation has no "before" text.
             Record("", spoken, Catalog.Voice, new TextRun(spoken, result.Tokens, watch.ElapsedMilliseconds), paste.Applied, paste.Error);
-            ShowOutcome(paste, text, "Typed what you said.");
+            ShowOutcome(paste, _voiceTarget, "", text, "Typed what you said");
             Toast.SetVoice(recording: false, private_: true);
         }
         catch (OperationCanceledException)
         {
             if (!job.Superseded)
             {
-                Toast.Show(ToastKind.Info, "Cancelled. Nothing was typed.", 3000);
+                Toast.Show(ToastKind.Info, "Cancelled", "Nothing was typed.", 3000);
                 Toast.SetVoice(recording: false, private_: true);
             }
         }
         catch (Exception error)
         {
-            if (!job.Superseded) Toast.Show(ToastKind.Error, "Error: " + error.Message, 8000);
+            if (!job.Superseded) Toast.Show(ToastKind.Error, "Something went wrong", error.Message, 8000);
         }
         finally
         {

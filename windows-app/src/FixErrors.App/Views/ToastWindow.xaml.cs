@@ -1,40 +1,38 @@
+using System.Diagnostics;
 using FixErrorsAI.Native;
 using FixErrorsAI.Services;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 
 namespace FixErrorsAI.Views;
 
-internal enum ToastKind { Working, Success, Error, Info, Recording }
-
-internal sealed record ToastButton(string Label, Action Click, bool Accent = false);
-
 /// <summary>
 /// The status message shown while an action runs and when it is done. It never
 /// takes the focus, so the app the user is typing in stays active and the result
 /// can be pasted straight back into it. Where it shows, its colours, text size
-/// and time on screen come from Settings → Result message.
+/// and time on screen come from Settings → Notifications.
 /// </summary>
 internal sealed partial class ToastWindow : Window
 {
-    private const double Margin = 20;
+    private const double Margin = 16, SlideDistance = 24, SlideMs = 220;
     private readonly IntPtr _hwnd;
     private readonly DispatcherTimer _timer = new();
-    private readonly Brush _defaultBackground;
-    private readonly Brush _defaultText;
+    private readonly Stopwatch _shownFor = new();
+    private readonly Stopwatch _slide = new();
+    private readonly bool _animate = new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
     private IntPtr _anchor;
     private POINT _cursor;
-    private RectInt32 _placed;
+    private RectInt32 _target, _placed;
+    private bool _hovered;
 
     public ToastWindow()
     {
         InitializeComponent();
         _hwnd = Ui.Handle(this);
-        _defaultBackground = Root.Background;
-        _defaultText = Message.Foreground;
+        SystemBackdrop = new ActiveAcrylic();
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             presenter.SetBorderAndTitleBar(false, false);
@@ -47,10 +45,11 @@ internal sealed partial class ToastWindow : Window
         Win32.AddExStyle(_hwnd, Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_TOPMOST);
         Win32.RoundCorners(_hwnd);
         _timer.Tick += (_, _) => Dismiss();
-        Root.SizeChanged += (_, _) => Place();
-        Root.Loaded += (_, _) =>
+        Card.CloseRequested += Dismiss;
+        Card.SizeChanged += (_, _) => Place();
+        Card.Loaded += (_, _) =>
         {
-            Root.XamlRoot.Changed += (_, _) => Place();
+            Card.XamlRoot.Changed += (_, _) => Place();
             Place();
         };
     }
@@ -58,13 +57,16 @@ internal sealed partial class ToastWindow : Window
     public void Dismiss()
     {
         _timer.Stop();
+        StopSlide();
+        _hovered = false;
         AppWindow.Hide();
     }
 
-    // ── Voice recording ─────────────────────────────────────────────────────
+    /// <summary>True while the point (in screen pixels) is on the visible message.</summary>
+    public bool Contains(POINT point) => AppWindow.IsVisible &&
+        point.X >= _target.X && point.X < _target.X + _target.Width && point.Y >= _target.Y && point.Y < _target.Y + _target.Height;
 
-    private const int WaveBars = 32;
-    private readonly float[] _levels = new float[WaveBars];
+    public void RemoveButton(string label) => Card.RemoveButton(label);
 
     /// <summary>
     /// Shows or hides the level wave and timer of a voice recording. While voice states are
@@ -73,94 +75,42 @@ internal sealed partial class ToastWindow : Window
     public void SetVoice(bool recording, bool private_)
     {
         Win32.SetWindowDisplayAffinity(_hwnd, private_ ? Win32.WDA_EXCLUDEFROMCAPTURE : Win32.WDA_NONE);
-        VoicePanel.Visibility = recording ? Visibility.Visible : Visibility.Collapsed;
-        if (!recording) return;
-        if (Wave.Children.Count == 0)
-        {
-            for (var i = 0; i < WaveBars; i++)
-                Wave.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Width = 3, Height = 2, RadiusX = 1.5, RadiusY = 1.5, VerticalAlignment = VerticalAlignment.Center });
-        }
-        Array.Clear(_levels);
-        var brush = Icon.Foreground;
-        foreach (var bar in Wave.Children.OfType<Microsoft.UI.Xaml.Shapes.Rectangle>()) { bar.Height = 2; bar.Fill = brush; }
-        Clock.Text = "0:00";
-        Clock.Foreground = Message.Foreground;
+        Card.ShowWave(recording);
     }
 
-    /// <summary>Adds the newest loudness (0 to 1) on the right of the wave and updates the timer.</summary>
-    public void PushLevel(float level, TimeSpan elapsed)
-    {
-        if (VoicePanel.Visibility != Visibility.Visible) return;
-        Array.Copy(_levels, 1, _levels, 0, WaveBars - 1);
-        _levels[^1] = Math.Clamp(level, 0, 1);
-        for (var i = 0; i < WaveBars && i < Wave.Children.Count; i++)
-            ((FrameworkElement)Wave.Children[i]).Height = 2 + _levels[i] * 22;
-        Clock.Text = $"{(int)elapsed.TotalMinutes}:{elapsed.Seconds:00}";
-    }
+    public void PushLevel(float level, TimeSpan elapsed) => Card.PushLevel(level, elapsed);
 
     /// <param name="durationMs">
     /// How long to stay; 0 keeps the toast until it is replaced or dismissed. Other
     /// values are a minimum for errors (they take longer to read) and are replaced
     /// by the "time on screen" setting for everything else.
     /// </param>
-    public void Show(ToastKind kind, string message, int durationMs, params ToastButton[] buttons)
+    public void Show(ToastKind kind, string title, string detail, int durationMs, params ToastButton[] buttons)
     {
         _timer.Stop();
-        // Voice states turn these back on after showing (SetVoice).
-        VoicePanel.Visibility = Visibility.Collapsed;
+        // Voice states turn this back on after showing (SetVoice).
         Win32.SetWindowDisplayAffinity(_hwnd, Win32.WDA_NONE);
         var settings = App.Store.Settings;
+        var appearing = !AppWindow.IsVisible;
         _anchor = Win32.GetForegroundWindow();
-        Win32.GetCursorPos(out _cursor);
-        Message.Text = message;
-        Message.FontSize = Math.Clamp(settings.ToastTextSize, FixErrors.Core.Settings.MinToastTextSize, FixErrors.Core.Settings.MaxToastTextSize);
-        Spinner.IsActive = kind == ToastKind.Working;
-        Spinner.Visibility = kind == ToastKind.Working ? Visibility.Visible : Visibility.Collapsed;
-        Icon.Visibility = kind == ToastKind.Working ? Visibility.Collapsed : Visibility.Visible;
-        (Icon.Glyph, var brush) = kind switch
-        {
-            ToastKind.Success => ("", "SystemFillColorSuccessBrush"),
-            ToastKind.Error => ("", "SystemFillColorCriticalBrush"),
-            ToastKind.Recording => ("", "SystemFillColorCriticalBrush"),
-            _ => ("", "TextFillColorSecondaryBrush")
-        };
+        // An update stays where the message already is instead of following the pointer.
+        if (appearing) Win32.GetCursorPos(out _cursor);
+        Card.Show(kind, title, detail, settings, solid: false, buttons);
 
-        if (Look.Message(kind, settings) is { } look)
-        {
-            Root.Background = new SolidColorBrush(look.Background);
-            Message.Foreground = new SolidColorBrush(look.Text);
-            Icon.Foreground = Spinner.Foreground = new SolidColorBrush(look.Icon);
-            // The buttons follow the message's own background, not the app theme.
-            Root.RequestedTheme = Look.IsLight(look.Background) ? ElementTheme.Light : ElementTheme.Dark;
-        }
-        else
-        {
-            Root.Background = _defaultBackground;
-            Message.Foreground = _defaultText;
-            Icon.Foreground = Ui.Brush(brush);
-            Spinner.ClearValue(Control.ForegroundProperty);
-            Root.RequestedTheme = ElementTheme.Default;
-        }
-
-        Buttons.Children.Clear();
-        foreach (var button in buttons)
-        {
-            var control = new Button { Content = button.Label, Padding = new Thickness(10, 4, 10, 5), IsTabStop = false };
-            if (button.Accent) control.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
-            control.Click += (_, _) => button.Click();
-            Buttons.Children.Add(control);
-        }
-        Buttons.Visibility = buttons.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-
+        if (appearing && _animate) _slide.Restart();
         Place();
         // Shown without activation: the focus stays where the user is typing.
         Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
         Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
+        if (_slide.IsRunning)
+        {
+            CompositionTarget.Rendering -= SlideStep;
+            CompositionTarget.Rendering += SlideStep;
+        }
         if (durationMs > 0)
         {
             var chosen = settings.ToastDurationMs;
-            _timer.Interval = TimeSpan.FromMilliseconds(kind == ToastKind.Error ? Math.Max(durationMs, chosen) : chosen);
-            _timer.Start();
+            KeepFor(kind is ToastKind.Error or ToastKind.Warning ? Math.Max(durationMs, chosen) : chosen);
         }
     }
 
@@ -169,7 +119,67 @@ internal sealed partial class ToastWindow : Window
     {
         _timer.Stop();
         _timer.Interval = TimeSpan.FromMilliseconds(durationMs);
+        _shownFor.Restart();
+        _counting = true;
+        if (!_hovered) _timer.Start();
+    }
+
+    // ── Staying while it is being read ──────────────────────────────────────
+
+    private bool _counting;
+
+    private void Host_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        _hovered = true;
+        _counting = _timer.IsEnabled;
+        _timer.Stop();
+    }
+
+    private void Host_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        _hovered = false;
+        if (!_counting) return;
+        // What was left, but never so little that it vanishes under the leaving pointer.
+        var left = _timer.Interval - _shownFor.Elapsed;
+        _timer.Interval = left > TimeSpan.FromSeconds(2) ? left : TimeSpan.FromSeconds(2);
+        _shownFor.Restart();
         _timer.Start();
+    }
+
+    // ── Sliding in ──────────────────────────────────────────────────────────
+
+    private void SlideStep(object? sender, object e)
+    {
+        if (_slide.ElapsedMilliseconds >= SlideMs) StopSlide();
+        MoveToTarget();
+    }
+
+    private void StopSlide()
+    {
+        CompositionTarget.Rendering -= SlideStep;
+        _slide.Reset();
+        Card.Opacity = 1;
+    }
+
+    private void MoveToTarget()
+    {
+        var rect = _target;
+        if (_slide.IsRunning)
+        {
+            var progress = Math.Clamp(_slide.ElapsedMilliseconds / SlideMs, 0, 1);
+            var left = Math.Pow(1 - progress, 3);
+            var distance = (int)Math.Round(SlideDistance * (Card.XamlRoot?.RasterizationScale ?? 1) * left);
+            Card.Opacity = Math.Min(1, progress * 2);
+            // In from the edge it sits at.
+            switch (App.Store.Settings.ToastPosition)
+            {
+                case "topRight" or "topCenter": rect.Y -= distance; break;
+                default: rect.Y += distance; break;
+            }
+        }
+        if (rect == _placed) return;
+        _placed = rect;
+        AppWindow.MoveAndResize(rect);
     }
 
     // Sized to its content and put where the settings say, on the monitor the
@@ -179,15 +189,15 @@ internal sealed partial class ToastWindow : Window
         var (work, monitorScale) = Win32.MonitorFor(_anchor);
         // The content is drawn at the window's own scale, which matches the target
         // monitor only once the window is on it; XamlRoot.Changed then re-places it.
-        var scale = Root.XamlRoot?.RasterizationScale is > 0 and var own ? own : monitorScale;
+        var scale = Card.XamlRoot?.RasterizationScale is > 0 and var own ? own : monitorScale;
         var available = Math.Max(240, (work.Right - work.Left) / scale - 2 * Margin);
-        Root.MaxWidth = Math.Min(460 * Math.Max(1, Message.FontSize / 14), available);
-        Root.Measure(new Windows.Foundation.Size(Root.MaxWidth, double.PositiveInfinity));
-        var desired = Root.DesiredSize;
-        if (desired.Width < 1 || desired.Height < 1) desired = new Windows.Foundation.Size(320, 48);
+        if (Card.MaxWidth > available) Card.MaxWidth = available;
+        Card.Measure(new Windows.Foundation.Size(Card.MaxWidth, double.PositiveInfinity));
+        var desired = Card.DesiredSize;
+        if (desired.Width < 1 || desired.Height < 1) desired = new Windows.Foundation.Size(320, 64);
         // A borderless window still keeps a thin frame; without it the text wraps and clips.
-        var width = (int)Math.Ceiling(desired.Width * scale) + 1 + Math.Max(0, AppWindow.Size.Width - AppWindow.ClientSize.Width);
-        var height = (int)Math.Ceiling(desired.Height * scale) + 1 + Math.Max(0, AppWindow.Size.Height - AppWindow.ClientSize.Height);
+        var width = (int)Math.Ceiling(desired.Width * scale) + Math.Max(0, AppWindow.Size.Width - AppWindow.ClientSize.Width);
+        var height = (int)Math.Ceiling(desired.Height * scale) + Math.Max(0, AppWindow.Size.Height - AppWindow.ClientSize.Height);
         var edge = (int)(Margin * scale);
 
         var left = work.Left + edge;
@@ -205,9 +215,7 @@ internal sealed partial class ToastWindow : Window
             "cursor" => (_cursor.X + edge / 2, _cursor.Y + edge),
             _ => (right, bottom)
         };
-        var rect = new RectInt32(Math.Clamp(x, left, Math.Max(left, right)), Math.Clamp(y, top, Math.Max(top, bottom)), width, height);
-        if (rect == _placed) return;
-        _placed = rect;
-        AppWindow.MoveAndResize(rect);
+        _target = new RectInt32(Math.Clamp(x, left, Math.Max(left, right)), Math.Clamp(y, top, Math.Max(top, bottom)), width, height);
+        MoveToTarget();
     }
 }

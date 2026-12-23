@@ -12,11 +12,13 @@ namespace FixErrorsAI.Views;
 /// </summary>
 internal sealed partial class PromptsPage : UserControl, IRefreshable
 {
-    private sealed record Row(ActionDef Action, FrameworkElement Tag, TextBlock TagText, Button Reset);
+    private sealed record Row(ActionDef Action, TextBlock Name, TextBlock Preview, FrameworkElement Tag, TextBlock TagText, Button Reset);
 
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly List<Row> _rows = [];
+    private readonly HashSet<string> _open = [];
     private List<ActionDef> _actions = [];
+    private bool _loading;
 
     public PromptsPage()
     {
@@ -39,9 +41,19 @@ internal sealed partial class PromptsPage : UserControl, IRefreshable
     public void Refresh()
     {
         if (_saveTimer.IsEnabled) Save();
+        _loading = true;
+        KeepWordsBox.Text = App.Store.Settings.KeepWords.ReplaceLineEndings("\r");
+        _loading = false;
         _actions = App.Store.Settings.ActionList()
             .Select(action => new ActionDef { Id = action.Id, Label = action.Label, Prompt = action.Prompt }).ToList();
         Build();
+    }
+
+    private void KeepWords_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loading) return;
+        App.Store.Settings.KeepWords = Normalize(KeepWordsBox.Text);
+        SaveSoon();
     }
 
     // ── Saving ──────────────────────────────────────────────────────────────
@@ -50,7 +62,9 @@ internal sealed partial class PromptsPage : UserControl, IRefreshable
     {
         _saveTimer.Stop();
         var settings = App.Store.Settings;
-        settings.Actions = _actions.Select(action => new ActionDef { Id = action.Id, Label = action.Label.Trim(), Prompt = Normalize(action.Prompt) }).ToList();
+        // Editing only the words to keep leaves an untouched default list on the defaults.
+        if (settings.Actions != null || _actions.Count != Catalog.Actions.Count || _actions.Any(IsEdited) || !_actions.Select(action => action.Id).SequenceEqual(Catalog.Actions.Select(action => action.Id)))
+            settings.Actions = _actions.Select(action => new ActionDef { Id = action.Id, Label = action.Label.Trim(), Prompt = Normalize(action.Prompt) }).ToList();
         App.Store.SaveSettings();
         App.Main?.FlashSaved();
     }
@@ -77,7 +91,7 @@ internal sealed partial class PromptsPage : UserControl, IRefreshable
         _rows.Clear();
         for (var index = 0; index < _actions.Count; index++) List.Children.Add(BuildCard(_actions[index], index));
         if (_actions.Count == 0)
-            List.Children.Add(HistoryPage.EmptyState("No actions", "Add a prompt above, or restore the default ones below."));
+            List.Children.Add(HistoryPage.EmptyState("\uE8FD", "No actions", "Add a prompt above, or restore the default ones below."));
         UpdateSummary();
     }
 
@@ -144,12 +158,26 @@ internal sealed partial class PromptsPage : UserControl, IRefreshable
         };
         var reset = new Button { Content = "Reset", Padding = new Thickness(10, 3, 10, 4) };
         ToolTipService.SetToolTip(reset, "Back to the original name and prompt");
-        var foot = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foot.Children.Add(tag);
-        foot.Children.Add(reset);
-        panel.Children.Add(foot);
+        panel.Children.Add(reset);
 
-        var row = new Row(action, foot, tagText, reset);
+        // Closed, a row shows the name and the start of the prompt.
+        var header = new Grid { ColumnSpacing = 12, Padding = new Thickness(0, 12, 0, 12) };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var titleText = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
+        var preview = new TextBlock
+        {
+            TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, MaxLines = 1,
+            Foreground = Ui.Brush("TextFillColorSecondaryBrush"), Style = Resource("CaptionTextBlockStyle")
+        };
+        var titles = new StackPanel();
+        titles.Children.Add(titleText);
+        titles.Children.Add(preview);
+        header.Children.Add(titles);
+        Grid.SetColumn(tag, 1);
+        header.Children.Add(tag);
+
+        var row = new Row(action, titleText, preview, tag, tagText, reset);
         _rows.Add(row);
         UpdateRow(row);
 
@@ -166,11 +194,21 @@ internal sealed partial class PromptsPage : UserControl, IRefreshable
             action.Prompt = original.Prompt;
             SaveList();
         };
-        return new Border { Style = Resource("Card"), Child = panel };
+        var expander = new Expander
+        {
+            Header = header, Content = panel, IsExpanded = _open.Contains(action.Id),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(expander, App.Store.Settings.ActionLabel(action.Id));
+        expander.Expanding += (_, _) => _open.Add(action.Id);
+        expander.Collapsed += (_, _) => _open.Remove(action.Id);
+        return expander;
     }
 
     private static void UpdateRow(Row row)
     {
+        row.Name.Text = string.IsNullOrWhiteSpace(row.Action.Label) ? "Untitled action" : row.Action.Label;
+        row.Preview.Text = Catalog.HasPrompt(row.Action.Id) ? Normalize(row.Action.Prompt).Replace('\n', ' ') : Catalog.NoPromptActions[row.Action.Id];
         var builtIn = Catalog.IsBuiltIn(row.Action.Id);
         var edited = builtIn && IsEdited(row.Action);
         row.TagText.Text = builtIn ? "Edited" : "Yours";

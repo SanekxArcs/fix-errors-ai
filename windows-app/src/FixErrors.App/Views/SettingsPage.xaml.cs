@@ -31,12 +31,14 @@ internal sealed partial class SettingsPage : UserControl, IRefreshable
         FallbackProviderBox.Items.Add(Ui.Item("LM Studio (Local)", "lmstudio"));
         BuildLook();
         BuildHotkeys();
-        DataFolder.Text = $"Version {App.Version}. Settings, history and mistakes are stored in {App.Store.Directory}";
+        AboutVersion.Text = $"Fix Errors AI {App.Version}";
+        DataRow.Description = $"Settings, history and mistakes stay on this device, in {App.Store.Directory}";
+        BuildSections();
         Load();
-        // Set once: never collapse a configured fallback, and keep enabled budgets
-        // visible so the "requests are blocked" warning is not hidden.
-        FallbackExpander.IsExpanded = Ui.TagOf(FallbackProviderBox) != "none";
+        // Set once: keep enabled budgets visible so the "requests are blocked" warning is not hidden.
         LimitsExpander.IsExpanded = ModelLimiter.BudgetsEnabled(S);
+        // Without a key nothing works yet: start where it goes.
+        OpenSection(S.AiProvider == "gemini" && string.IsNullOrWhiteSpace(S.GeminiApiKey) ? "provider" : "");
     }
 
     public void Refresh()
@@ -88,7 +90,7 @@ internal sealed partial class SettingsPage : UserControl, IRefreshable
     private void UpdateAutoSelectLabel()
     {
         var hotkey = S.GetHotkey(Catalog.HotkeyFixGrammar);
-        AutoSelectSwitch.Header = $"Auto-select the whole field ({(hotkey.Length > 0 ? hotkey : "shortcut not set")})";
+        AutoSelectRow.Header = $"Select the whole field ({(hotkey.Length > 0 ? hotkey : "shortcut not set")})";
     }
 
     private void ApplyProviderUi()
@@ -97,11 +99,10 @@ internal sealed partial class SettingsPage : UserControl, IRefreshable
         var fallback = Ui.TagOf(FallbackProviderBox);
         // The key field stays reachable while Gemini is only the fallback.
         GeminiSection.Visibility = local && fallback != "gemini" ? Visibility.Collapsed : Visibility.Visible;
-        ModelBox.Visibility = local ? Visibility.Collapsed : Visibility.Visible;
+        ModelRow.Visibility = local ? Visibility.Collapsed : Visibility.Visible;
         LmSection.Visibility = local ? Visibility.Visible : Visibility.Collapsed;
-        FallbackModelBox.Visibility = fallback == "gemini" ? Visibility.Visible : Visibility.Collapsed;
+        FallbackModelRow.Visibility = fallback == "gemini" ? Visibility.Visible : Visibility.Collapsed;
         FallbackLmSection.Visibility = fallback == "lmstudio" ? Visibility.Visible : Visibility.Collapsed;
-        FallbackSummary.Text = fallback switch { "gemini" => "Gemini", "lmstudio" => "LM Studio", _ => "None" };
         UpdateKeyWarning();
     }
 

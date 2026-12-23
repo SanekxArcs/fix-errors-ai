@@ -75,22 +75,11 @@ internal sealed partial class SettingsPage
     {
         RestartBar.IsOpen = S.Theme != Look.AppliedTheme || S.ThemeMode != Look.AppliedMode;
         ToastCustomColors.Visibility = S.ToastStyle == "custom" ? Visibility.Visible : Visibility.Collapsed;
-        ToastTextSizeSlider.Header = $"Text size: {S.ToastTextSize} px";
-        ToastSecondsSlider.Header = $"Time on screen: {S.ToastSeconds} s";
+        TextSizeRow.Description = $"{S.ToastTextSize} px";
+        SecondsRow.Description = $"{S.ToastSeconds} s. Errors stay longer, and it waits while the pointer is on it";
 
-        MessagePreviewText.FontSize = S.ToastTextSize;
-        if (Look.Message(ToastKind.Success, S) is { } look)
-        {
-            MessagePreview.Background = new SolidColorBrush(look.Background);
-            MessagePreviewText.Foreground = new SolidColorBrush(look.Text);
-            MessagePreviewIcon.Foreground = new SolidColorBrush(look.Icon);
-        }
-        else
-        {
-            MessagePreview.Background = Ui.Brush("SolidBackgroundFillColorBaseBrush");
-            MessagePreviewText.Foreground = Ui.Brush("TextFillColorPrimaryBrush");
-            MessagePreviewIcon.Foreground = Ui.Brush("SystemFillColorSuccessBrush");
-        }
+        MessagePreview.Show(ToastKind.Success, ActionRunner.SampleTitle, ActionRunner.SampleDetail, S, solid: true,
+            new ToastButton("Undo", () => { }), new ToastButton("Copy", () => { }));
     }
 
     private void SaveLook()
@@ -108,7 +97,7 @@ internal sealed partial class SettingsPage
         SaveLook();
     }
 
-    private void Restart_Click(object sender, RoutedEventArgs e) => App.Restart();
+    private void Restart_Click(object sender, RoutedEventArgs e) => App.Restart(_section);
 
     private void Message_Changed(object sender, SelectionChangedEventArgs e)
     {

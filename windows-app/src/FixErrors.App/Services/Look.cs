@@ -82,6 +82,7 @@ internal static class Look
     {
         ToastKind.Working => (0x27335C, 0xB3C8FF),
         ToastKind.Success => (0x1B7A4E, 0x76CB9A),
+        ToastKind.Warning => (0x8A5300, 0xFFCA68),
         ToastKind.Error => (0xB3261E, 0xEF8F8F),
         ToastKind.Recording => (0xC62F2F, 0xEF8F8F),
         _ => (0x394150, 0x97A1AF)

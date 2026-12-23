@@ -30,12 +30,28 @@
 
         <NavigationView x:Name="Nav" Grid.Row="1" PaneDisplayMode="Left" OpenPaneLength="200"
                         IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False" IsSettingsVisible="True"
-                        SelectionChanged="Nav_SelectionChanged">
+                        SelectionChanged="Nav_SelectionChanged" ItemInvoked="Nav_ItemInvoked">
             <NavigationView.MenuItems>
-                <NavigationViewItem Content="Compose" Tag="compose" Icon="Edit" />
-                <NavigationViewItem Content="History" Tag="history" Icon="Clock" />
-                <NavigationViewItem Content="Mistakes" Tag="mistakes" Icon="Important" />
-                <NavigationViewItem Content="Prompts" Tag="prompts" Icon="Document" />
+                <NavigationViewItem Content="Compose" Tag="compose">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE70F;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="History" Tag="history">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE81C;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="Mistakes" Tag="mistakes">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE82D;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="Prompts" Tag="prompts">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8FD;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
             </NavigationView.MenuItems>
             <ContentPresenter x:Name="PageHost" />
         </NavigationView>

@@ -31,7 +31,7 @@ internal sealed partial class MistakesPage : UserControl, IRefreshable
         var items = Learning.Top(mistakes, Shown, _kind);
         List.Children.Clear();
         if (items.Count == 0)
-            List.Children.Add(HistoryPage.EmptyState("No mistakes learned yet",
+            List.Children.Add(HistoryPage.EmptyState("\uE82D", "No mistakes learned yet",
                 "Run “Fix spelling & grammar” on your text. What gets corrected most often will show up here."));
         else
             foreach (var item in items) List.Children.Add(BuildItem(item));

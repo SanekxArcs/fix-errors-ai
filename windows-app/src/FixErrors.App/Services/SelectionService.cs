@@ -152,6 +152,15 @@ internal static class SelectionService
         return PasteOutcome.Done;
     }
 
+    /// <summary>Takes back the last paste with the target app's own undo (Ctrl+Z).</summary>
+    public static async Task<bool> UndoAsync(IntPtr target)
+    {
+        await ReleaseModifiersAsync();
+        if (Win32.GetForegroundWindow() != target) return false;
+        Chord(Win32.VK_CONTROL, 'Z');
+        return true;
+    }
+
     private const int ReadWaitMs = 1500;
     private static ClipboardOwner? _owner;
 

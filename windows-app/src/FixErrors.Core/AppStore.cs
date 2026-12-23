@@ -45,8 +45,14 @@ public sealed class AppStore
     public event Action? DataChanged;
     public event Action? SettingsChanged;
 
-    public static string DefaultDirectory =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FixErrorsAI");
+    /// <summary>Set to run a separate copy with its own data, e.g. to try a new build next to the installed app.</summary>
+    public const string DirectoryVariable = "FIXERRORS_DATA";
+
+    public static bool IsSeparateCopy => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(DirectoryVariable));
+
+    public static string DefaultDirectory => IsSeparateCopy
+        ? Path.GetFullPath(Environment.GetEnvironmentVariable(DirectoryVariable)!)
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FixErrorsAI");
 
     public AppStore(string? directory = null)
     {

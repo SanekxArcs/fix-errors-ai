@@ -16,6 +16,34 @@ public class TranslitTests
         Assert.Equal(expected, Translit.Convert(input));
 }
 
+public class KeepWordsTests
+{
+    [Fact]
+    public void ReadsLinesAndCommas()
+    {
+        Assert.Equal(["GitHub", "Łódź", "Luma"], KeepWords.Parse(" GitHub\r\nŁódź, Luma,,\n GitHub "));
+        Assert.Equal("", KeepWords.Instruction(" \n , "));
+        Assert.Contains("GitHub, Łódź.", KeepWords.Instruction("GitHub\nŁódź"));
+    }
+}
+
+public class UpdatesTests
+{
+    private static string Release(string tag, string draft = "false", string prerelease = "false") =>
+        $"{{\"tag_name\":\"{tag}\",\"draft\":{draft},\"prerelease\":{prerelease}}}";
+
+    [Fact]
+    public void FindsTheNewestWindowsReleaseOnly()
+    {
+        var newest = Updates.Newest("[" + string.Join(",",
+            Release("v9.0.0"), Release("windows-v1.9.0"), Release("windows-v1.10.0"), Release("extension-v5.0.0"),
+            Release("windows-v2.0.0", draft: "true"), Release("windows-v2.1.0", prerelease: "true"), Release("windows-v3")) + "]");
+        Assert.Equal(new Version(1, 10, 0), newest?.Version);
+        Assert.Equal("https://github.com/SanekxArcs/fix-errors-ai/releases/tag/windows-v1.10.0", newest?.PageUrl);
+        Assert.Null(Updates.Newest("[]"));
+    }
+}
+
 public class LearningTests
 {
     [Fact]
@@ -48,9 +76,9 @@ public class LearningTests
     [Fact]
     public void SummaryNamesTheFixes()
     {
-        Assert.Equal("Done! Nothing needed fixing.", Learning.FixSummaryMessage("same", "same"));
-        Assert.Equal("Done! 1 fix: teh → the", Learning.FixSummaryMessage("teh cat sat", "the cat sat"));
-        Assert.Equal("Done!", Learning.FixSummaryMessage("one two three four", "completely different words here now"));
+        Assert.Equal("Nothing needed fixing", Learning.FixSummaryMessage("same", "same"));
+        Assert.Equal("1 fix: teh → the", Learning.FixSummaryMessage("teh cat sat", "the cat sat"));
+        Assert.Equal("Text replaced", Learning.FixSummaryMessage("one two three four", "completely different words here now"));
     }
 
     [Fact]

@@ -240,19 +240,26 @@ public static partial class Learning
         return kind == "punctuation" ? $"\"{from}\" → \"{to}\"" : $"{from} → {to}";
     }
 
-    /// <summary>Toast text after a grammar fix: says what was wrong, so the fix teaches.</summary>
+    /// <summary>One line after a grammar fix, e.g. "2 fixes: teh → the, recieve → receive".</summary>
     public static string FixSummaryMessage(string original, string fixedText)
     {
-        if (original == fixedText) return "Done! Nothing needed fixing.";
+        var (title, detail) = FixSummary(original, fixedText);
+        return detail.Length == 0 ? title : $"{title}: {detail}";
+    }
+
+    /// <summary>The message after a grammar fix: how many fixes, and what was wrong, so the fix teaches.</summary>
+    public static (string Title, string Detail) FixSummary(string original, string fixedText)
+    {
+        if (original == fixedText) return ("Nothing needed fixing", "");
         var result = ExtractCorrections(original, fixedText);
-        if (result == null || result.Similarity < MinSimilarity) return "Done!";
+        if (result == null || result.Similarity < MinSimilarity) return ("Text replaced", "");
         var list = result.Corrections.Where(c => c.Kind != "spacing").ToList();
-        if (list.Count == 0) return "Done!";
+        if (list.Count == 0) return ("Text replaced", "");
         var shown = list.Select(c => CorrectionText(c.Kind, c.From, c.To)).Where(t => t.Length <= 30).Take(2).ToList();
         var rest = list.Count - shown.Count;
-        var head = $"Done! {list.Count} {(list.Count == 1 ? "fix" : "fixes")}";
-        if (shown.Count == 0) return head + ".";
-        return $"{head}: {string.Join(", ", shown)}{(rest > 0 ? $", +{rest} more" : "")}";
+        var title = $"{list.Count} {(list.Count == 1 ? "fix" : "fixes")}";
+        if (shown.Count == 0) return (title, "");
+        return (title, $"{string.Join(", ", shown)}{(rest > 0 ? $", +{rest} more" : "")}");
     }
 
     private static bool IsStorable(Correction c)

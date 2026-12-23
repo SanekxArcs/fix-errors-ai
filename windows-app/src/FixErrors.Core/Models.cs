@@ -124,6 +124,9 @@ public sealed class Settings
     /// <summary>The user's own action list in menu order. Null until it is first changed.</summary>
     public List<ActionDef>? Actions { get; set; }
 
+    /// <summary>Names and terms the AI must not change, one per line.</summary>
+    public string KeepWords { get; set; } = "";
+
     // Look of the app: a colour set ("system", "brand", "mono", "violet") and "system", "light" or "dark".
     public string Theme { get; set; } = "system";
     public string ThemeMode { get; set; } = "system";

@@ -3,11 +3,9 @@
     x:Class="FixErrorsAI.Views.ComposePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Grid Padding="28,20,28,24" RowSpacing="14" MaxWidth="900">
+    <Grid Padding="36,20,36,28" MaxWidth="1200">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -17,45 +15,56 @@
             <KeyboardAccelerator Key="Enter" Modifiers="Control" Invoked="Run_Invoked" />
         </Grid.KeyboardAccelerators>
 
-        <StackPanel Spacing="2">
+        <StackPanel Spacing="4">
             <TextBlock Text="Compose" Style="{StaticResource PageTitle}" />
             <TextBlock Style="{StaticResource Muted}"
                        Text="Paste text, pick an action and copy the result. To edit text in place in another app, select it there and use a shortcut." />
         </StackPanel>
 
-        <ComboBox x:Name="ActionBox" Grid.Row="1" Header="Action" MinWidth="320" SelectionChanged="ActionBox_SelectionChanged" />
+        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="12" Margin="0,16,0,0">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <ComboBox x:Name="ActionBox" Width="300" AutomationProperties.Name="Action" SelectionChanged="ActionBox_SelectionChanged" />
+                <Grid Grid.Column="1">
+                    <Button x:Name="RunButton" Content="Run" Style="{ThemeResource AccentButtonStyle}" MinWidth="96" Click="Run_Click"
+                            ToolTipService.ToolTip="Ctrl+Enter" />
+                    <Button x:Name="CancelButton" Content="Cancel" MinWidth="96" Visibility="Collapsed" Click="Cancel_Click" />
+                </Grid>
+                <ProgressRing x:Name="Spinner" Grid.Column="2" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
+                <TextBlock x:Name="StatusText" Grid.Column="3" VerticalAlignment="Center" Style="{StaticResource Muted}" />
+            </Grid>
+        </Border>
 
-        <TextBox x:Name="InputBox" Grid.Row="2" Header="Your text" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120"
-                 PlaceholderText="Type or paste text here…" ScrollViewer.VerticalScrollBarVisibility="Auto" />
-
-        <TextBox x:Name="ContextBox" Grid.Row="3" Header="Conversation context (optional)" AcceptsReturn="True" TextWrapping="Wrap"
-                 Height="96" Visibility="Collapsed" PlaceholderText="Paste the message you are replying to…"
-                 ScrollViewer.VerticalScrollBarVisibility="Auto" />
-
-        <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="10">
-            <Button x:Name="RunButton" Content="Run" Style="{ThemeResource AccentButtonStyle}" MinWidth="96" Click="Run_Click"
-                    ToolTipService.ToolTip="Ctrl+Enter" />
-            <Button x:Name="CancelButton" Content="Cancel" Visibility="Collapsed" Click="Cancel_Click" />
-            <ProgressRing x:Name="Spinner" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
-            <TextBlock x:Name="StatusText" VerticalAlignment="Center" Style="{StaticResource Muted}" />
-        </StackPanel>
-
-        <InfoBar x:Name="ErrorBar" Grid.Row="5" Severity="Error" IsOpen="False" IsClosable="True">
+        <InfoBar x:Name="ErrorBar" Grid.Row="2" Margin="0,8,0,0" Severity="Error" IsOpen="False" IsClosable="True">
             <InfoBar.ActionButton>
                 <DropDownButton x:Name="RetryButton" Content="Retry with model" Visibility="Collapsed" />
             </InfoBar.ActionButton>
         </InfoBar>
 
-        <Grid Grid.Row="6" RowSpacing="6">
+        <TextBox x:Name="ContextBox" Grid.Row="3" Margin="0,16,0,0" Header="Conversation context (optional)" AcceptsReturn="True" TextWrapping="Wrap"
+                 Height="110" Visibility="Collapsed" PlaceholderText="Paste the message you are replying to…"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto" />
+
+        <Grid Grid.Row="4" Margin="0,16,0,0" ColumnSpacing="16" RowSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
+                <RowDefinition Height="32" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <Grid>
-                <TextBlock Text="Result" VerticalAlignment="Center" />
-                <Button x:Name="CopyButton" Content="Copy result" HorizontalAlignment="Right" IsEnabled="False" Click="Copy_Click" />
-            </Grid>
-            <TextBox x:Name="OutputBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120"
+            <TextBlock Text="Your text" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+            <TextBox x:Name="InputBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="Your text"
+                     PlaceholderText="Type or paste text here…" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+            <TextBlock Grid.Column="1" Text="Result" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+            <Button x:Name="CopyButton" Grid.Column="1" Content="Copy result" HorizontalAlignment="Right" IsEnabled="False" Click="Copy_Click" />
+            <TextBox x:Name="OutputBox" Grid.Row="1" Grid.Column="1" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="Result"
                      PlaceholderText="The result appears here. You can edit it before copying."
                      TextChanged="OutputBox_TextChanged" ScrollViewer.VerticalScrollBarVisibility="Auto" />
         </Grid>
