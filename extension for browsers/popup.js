@@ -3,6 +3,9 @@ const ICONS = {
   eye: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>`,
   eyeOff: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>`,
   copy: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`,
+  chevron: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`,
+  up: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>`,
+  down: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>`,
   check: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`
 };
 
@@ -343,62 +346,35 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadPrompts();
   });
 
-  // Actions that never use a prompt template: translit runs locally and
-  // aiPrompt sends the selection itself as the prompt. They get a note, not
-  // an editor, and their stored values (if any) are left untouched.
-  const NO_PROMPT_ACTIONS = {
-    translit: "Works offline — swaps characters typed in the wrong keyboard layout. No AI prompt involved.",
-    aiPrompt: "Your selected text is sent to the AI as the prompt."
-  };
-  const EDITABLE_PROMPT_IDS = Object.keys(ACTION_LABELS).filter(id => !(id in NO_PROMPT_ACTIONS));
+  // ── Actions, prompts and words to keep ──────────────────────────────────
+  // The popup edits a copy (`editor`) and saves it whole; background.js rebuilds
+  // the right-click menu when the saved list changes.
   const PROMPT_SAVE_DELAY = 400;
-  const resetPromptsBtn = document.getElementById("reset-prompts-btn");
+  const PROMPT_ONLY_NOTES = {
+    replyAssist: "Refines your reply using the conversation you paste as context.",
+    voiceCleanup: "Cleans up what you dictated."
+  };
+  const keepWordsBox = document.getElementById("keep-words");
+  const actionsListEl = document.getElementById("actions-list");
+  const actionsStatus = document.getElementById("actions-status");
+  const restoreActionsBtn = document.getElementById("restore-actions-btn");
+  const addForm = document.getElementById("add-action-form");
+  const addPromptBtn = document.getElementById("add-prompt-btn");
+  const addTranslationBtn = document.getElementById("add-translation-btn");
+  const addName = document.getElementById("add-action-name");
+  const addPrompt = document.getElementById("add-action-prompt");
+  const openActions = new Set();
+  let editor = null;
   let promptSaveTimer = null;
   let promptSaveChain = Promise.resolve();
 
-  const defaultPrompt = id => DEFAULT_PROMPTS[id] || "";
-  // Empty means "use the default" (it is restored on blur), so it never counts
-  // as a customisation and is never stored.
-  const isCustomPrompt = (id, value) => {
-    const v = value.trim();
-    return v !== "" && v !== defaultPrompt(id).trim();
-  };
-
-  // Grow to fit the content; CSS caps it (max-height), then it scrolls.
+  // Grow with the content up to the CSS max-height, then scroll.
   function autosizePrompt(ta) {
     ta.style.height = "auto";
     const border = ta.offsetHeight - ta.clientHeight;
-    ta.style.height = `${ta.scrollHeight + border}px`;
-    const max = parseFloat(getComputedStyle(ta).maxHeight);
-    ta.style.overflowY = ta.scrollHeight + border > max ? "auto" : "hidden";
-  }
-
-  function updatePromptState(id) {
-    const ta = document.getElementById(`prompt-${id}`);
-    if (!ta) return;
-    const custom = isCustomPrompt(id, ta.value);
-    const item = ta.closest(".prompt-item");
-    item.querySelector(".prompt-badge").hidden = !custom;
-    item.querySelector(".prompt-reset").hidden = !custom;
-  }
-
-  function updatePromptsSummary() {
-    const count = EDITABLE_PROMPT_IDS.filter(id => {
-      const ta = document.getElementById(`prompt-${id}`);
-      return ta && isCustomPrompt(id, ta.value);
-    }).length;
-    resetPromptsBtn.disabled = count === 0;
-    document.getElementById("prompts-custom-status").textContent =
-      count === 0 ? "All prompts use defaults" : `${count} customized prompt${count === 1 ? "" : "s"}`;
-  }
-
-  function showPromptNote(item, text) {
-    // The live region stays rendered (collapsed while empty) so setting its
-    // text is announced.
-    const note = item.querySelector(".prompt-note");
-    note.textContent = text;
-    clearTimeout(note._hideTimer);
-    note._hideTimer = setTimeout(() => { note.textContent = ""; }, 3000);
+    const wanted = ta.scrollHeight + border;
+    ta.style.height = `${wanted}px`;
+    ta.style.overflowY = ta.offsetHeight < wanted ? "auto" : "hidden";
   }
 
   function schedulePromptSave() {
@@ -411,143 +387,315 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (promptSaveTimer === null) return promptSaveChain;
     clearTimeout(promptSaveTimer);
     promptSaveTimer = null;
-    promptSaveChain = promptSaveChain.then(savePrompts, savePrompts);
+    promptSaveChain = promptSaveChain.then(saveEditor, saveEditor);
     return promptSaveChain;
+  }
+
+  function saveNow() {
+    schedulePromptSave();
+    return flushPromptSave();
+  }
+
+  // An untouched list is not stored, so it keeps following the defaults of later versions.
+  function isDefaultList(actions) {
+    const defaults = defaultActions();
+    return actions.length === defaults.length && actions.every((action, i) => action.id === defaults[i].id && !isEditedAction(action));
+  }
+
+  async function saveEditor() {
+    if (!editor) return;
+    const values = { keepWords: editor.keepWords.trim(), customPrompts: {} };
+    for (const id of PROMPT_ONLY_ACTIONS) {
+      const prompt = editor.other[id].trim();
+      if (prompt && prompt !== DEFAULT_PROMPTS[id].trim()) values.customPrompts[id] = prompt;
+    }
+    if (isDefaultList(editor.actions)) await chrome.storage.local.remove("actions");
+    else values.actions = editor.actions.map(({ id, label, prompt }) => ({ id, label: label.trim(), prompt: prompt.trim() }));
+    await chrome.storage.local.set(values);
+    flashSaved();
   }
 
   async function loadPrompts() {
     // Don't let a pending edit be overwritten by a re-render from storage.
     await flushPromptSave();
-    const promptsList = document.getElementById("prompts-list");
-    const { customPrompts = {} } = await chrome.storage.local.get("customPrompts");
-    promptsList.innerHTML = "";
+    const stored = await chrome.storage.local.get(ACTION_STORAGE_KEYS);
+    editor = {
+      actions: actionList(stored),
+      other: Object.fromEntries(PROMPT_ONLY_ACTIONS.map(id => [id, promptFor(stored, id)])),
+      keepWords: stored.keepWords || ""
+    };
+    keepWordsBox.value = editor.keepWords;
+    autosizePrompt(keepWordsBox);
+    renderActions();
+    renderOtherPrompts();
+  }
 
-    EDITABLE_PROMPT_IDS.forEach(id => {
-      const label = ACTION_LABELS[id];
-      const item = document.createElement("div");
-      item.className = "prompt-item";
+  function element(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text != null) el.textContent = text;
+    if (tag === "button") el.type = "button";
+    return el;
+  }
 
-      const head = document.createElement("div");
-      head.className = "prompt-head";
+  function iconButton(icon, label) {
+    const button = element("button", "btn btn-ghost btn-icon btn-sm");
+    button.innerHTML = icon;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    return button;
+  }
 
-      const lbl = document.createElement("label");
-      lbl.className = "label prompt-label";
-      lbl.setAttribute("for", `prompt-${id}`);
-      lbl.textContent = label;
+  const displayName = action => action.label.trim() || "Untitled action";
 
-      const badge = document.createElement("span");
-      badge.className = "badge badge-secondary prompt-badge";
-      badge.textContent = "Customized";
-      badge.hidden = true;
+  function updateActionsStatus() {
+    const missing = defaultActions().filter(original => !editor.actions.some(action => action.id === original.id)).length;
+    const count = editor.actions.length;
+    actionsStatus.textContent = `${count} action${count === 1 ? "" : "s"}${missing ? ` · ${missing} default one${missing === 1 ? "" : "s"} deleted` : ""}`;
+    restoreActionsBtn.disabled = !missing && isDefaultList(editor.actions.filter(action => isBuiltInAction(action.id)));
+  }
 
-      const reset = document.createElement("button");
-      reset.type = "button";
-      reset.className = "btn btn-ghost btn-sm prompt-reset";
-      reset.textContent = "Reset";
-      reset.setAttribute("aria-label", `Reset ${label} to default`);
-      reset.hidden = true;
+  function renderActions() {
+    actionsListEl.replaceChildren(...editor.actions.map(buildAction));
+    if (!editor.actions.length) actionsListEl.append(element("div", "empty-state", "No actions. Add a prompt above, or restore the default ones below."));
+    for (const ta of actionsListEl.querySelectorAll("textarea")) if (ta.offsetParent) autosizePrompt(ta);
+    updateActionsStatus();
+  }
 
-      const ta = document.createElement("textarea");
+  // Closed, a row shows the name and the arrows; open, everything that can be edited.
+  function buildAction(action, index) {
+    const item = element("div", "prompt-item action-item");
+    item.dataset.id = action.id;
+    const bodyId = `action-body-${action.id}`;
+
+    const head = element("div", "prompt-head");
+    const toggle = element("button", "action-toggle");
+    toggle.setAttribute("aria-controls", bodyId);
+    const chevron = element("span", "action-chevron");
+    chevron.innerHTML = ICONS.chevron;
+    const title = element("span", "label action-name");
+    const badge = element("span", "badge badge-secondary prompt-badge");
+    toggle.append(chevron, title, badge);
+    const up = iconButton(ICONS.up, "");
+    const down = iconButton(ICONS.down, "");
+    up.disabled = index === 0;
+    down.disabled = index === editor.actions.length - 1;
+    up.dataset.move = "up";
+    down.dataset.move = "down";
+    up.addEventListener("click", () => moveAction(index, -1));
+    down.addEventListener("click", () => moveAction(index, 1));
+    head.append(toggle, up, down);
+
+    const body = element("div", "action-body");
+    body.id = bodyId;
+    const nameField = element("div", "field");
+    const nameLabel = element("label", "label", "Name");
+    const name = element("input", "input");
+    name.type = "text";
+    name.id = `action-name-${action.id}`;
+    name.maxLength = 60;
+    name.value = action.label;
+    name.placeholder = "Untitled action";
+    nameLabel.htmlFor = name.id;
+    nameField.append(nameLabel, name);
+    body.append(nameField);
+
+    let prompt = null;
+    if (action.id in NO_PROMPT_ACTIONS) {
+      body.append(element("p", "text-muted", NO_PROMPT_ACTIONS[action.id]));
+    } else {
+      const promptField = element("div", "field");
+      const promptLabel = element("label", "label", "Prompt");
+      prompt = element("textarea", "textarea prompt-textarea");
+      prompt.id = `prompt-${action.id}`;
+      prompt.rows = 3;
+      prompt.spellcheck = false;
+      prompt.value = action.prompt;
+      prompt.placeholder = "What should the AI do with the text?";
+      promptLabel.htmlFor = prompt.id;
+      promptField.append(promptLabel, prompt);
+      body.append(promptField);
+    }
+    if (action.id === "fixGrammar") body.append(element("p", "text-muted", "Also what the fix shortcuts run."));
+
+    const buttons = element("div", "add-action-buttons");
+    const reset = element("button", "btn btn-ghost btn-sm prompt-reset", "Reset");
+    const remove = element("button", "btn btn-destructive btn-sm", "Delete");
+    buttons.append(reset, remove);
+    body.append(buttons);
+    item.append(head, body);
+
+    const setOpen = open => {
+      toggle.setAttribute("aria-expanded", String(open));
+      body.hidden = !open;
+      if (open) openActions.add(action.id); else openActions.delete(action.id);
+      if (open && prompt?.offsetParent) autosizePrompt(prompt);
+    };
+    const refresh = () => {
+      const edited = isEditedAction(action);
+      title.textContent = displayName(action);
+      badge.textContent = isBuiltInAction(action.id) ? "Edited" : "Yours";
+      badge.hidden = isBuiltInAction(action.id) && !edited;
+      reset.hidden = !edited;
+      for (const [button, word] of [[up, "Move up"], [down, "Move down"]]) {
+        button.title = word;
+        button.setAttribute("aria-label", `${word}: ${displayName(action)}`);
+      }
+      reset.setAttribute("aria-label", `Reset ${displayName(action)} to default`);
+      remove.setAttribute("aria-label", `Delete ${displayName(action)}`);
+      updateActionsStatus();
+    };
+
+    toggle.addEventListener("click", () => setOpen(body.hidden));
+    name.addEventListener("input", () => { action.label = name.value; refresh(); schedulePromptSave(); });
+    name.addEventListener("blur", flushPromptSave);
+    prompt?.addEventListener("input", () => { action.prompt = prompt.value; autosizePrompt(prompt); refresh(); schedulePromptSave(); });
+    prompt?.addEventListener("blur", () => {
+      // An empty default prompt goes back to the default, as the worker would use it anyway.
+      if (!prompt.value.trim() && isBuiltInAction(action.id)) {
+        action.prompt = prompt.value = DEFAULT_PROMPTS[action.id];
+        autosizePrompt(prompt);
+        refresh();
+        schedulePromptSave();
+      }
+      flushPromptSave();
+    });
+    reset.addEventListener("click", () => {
+      action.label = name.value = ACTION_LABELS[action.id];
+      action.prompt = DEFAULT_PROMPTS[action.id] || "";
+      if (prompt) { prompt.value = action.prompt; autosizePrompt(prompt); }
+      refresh();
+      saveNow();
+      // The button hides itself; keep focus inside the card.
+      name.focus();
+    });
+    remove.addEventListener("click", () => {
+      const note = isBuiltInAction(action.id) ? "“Restore defaults” brings it back." : "Its prompt is deleted for good.";
+      if (!confirm(`Delete “${displayName(action)}”?\n\n${note}`)) return;
+      editor.actions = editor.actions.filter(other => other !== action);
+      openActions.delete(action.id);
+      renderActions();
+      saveNow();
+      const next = actionsListEl.children[Math.min(index, editor.actions.length - 1)]?.querySelector(".action-toggle");
+      (next || actionsStatus).focus();
+    });
+
+    editor.actions.includes(action) && setOpen(openActions.has(action.id));
+    refresh();
+    return item;
+  }
+
+  function moveAction(index, step) {
+    const [action] = editor.actions.splice(index, 1);
+    editor.actions.splice(index + step, 0, action);
+    renderActions();
+    saveNow();
+    // Follow the row, so repeated presses keep moving it; at the end the other arrow takes over.
+    const item = actionsListEl.children[index + step];
+    const button = item.querySelector(`[data-move="${step < 0 ? "up" : "down"}"]`);
+    (button.disabled ? item.querySelector("[data-move]:not(:disabled)") : button)?.focus();
+  }
+
+  function renderOtherPrompts() {
+    document.getElementById("other-prompts-list").replaceChildren(...PROMPT_ONLY_ACTIONS.map(id => {
+      const item = element("div", "prompt-item");
+      const head = element("div", "prompt-head");
+      const label = element("label", "label prompt-label", ACTION_LABELS[id]);
+      const badge = element("span", "badge badge-secondary prompt-badge", "Edited");
+      const reset = element("button", "btn btn-ghost btn-sm prompt-reset", "Reset");
+      reset.setAttribute("aria-label", `Reset ${ACTION_LABELS[id]} to default`);
+      const ta = element("textarea", "textarea prompt-textarea");
       ta.id = `prompt-${id}`;
-      ta.className = "textarea prompt-textarea";
       ta.rows = 3;
       ta.spellcheck = false;
-      ta.value = customPrompts[id] || defaultPrompt(id);
-
-      const note = document.createElement("p");
-      note.className = "prompt-note";
-      note.setAttribute("role", "status");
-
-      ta.addEventListener("input", () => {
-        autosizePrompt(ta);
-        updatePromptState(id);
-        updatePromptsSummary();
-        schedulePromptSave();
-      });
+      label.htmlFor = ta.id;
+      const show = value => {
+        editor.other[id] = value;
+        if (ta.value !== value) ta.value = value;
+        const edited = value.trim() !== DEFAULT_PROMPTS[id].trim();
+        badge.hidden = reset.hidden = !edited;
+        if (ta.offsetParent) autosizePrompt(ta);
+      };
+      ta.addEventListener("input", () => { show(ta.value); schedulePromptSave(); });
       ta.addEventListener("blur", () => {
-        if (ta.value.trim() === "") {
-          ta.value = defaultPrompt(id);
-          autosizePrompt(ta);
-          updatePromptState(id);
-          updatePromptsSummary();
-          showPromptNote(item, "Empty prompt restored to default.");
-          schedulePromptSave();
-        }
+        if (!ta.value.trim()) { show(DEFAULT_PROMPTS[id]); schedulePromptSave(); }
         flushPromptSave();
       });
-      reset.addEventListener("click", () => {
-        ta.value = defaultPrompt(id);
-        autosizePrompt(ta);
-        updatePromptState(id);
-        updatePromptsSummary();
-        schedulePromptSave();
-        flushPromptSave();
-        // The button hides itself; keep focus inside the card.
-        ta.focus();
-        showPromptNote(item, "Restored to default.");
-      });
-
-      head.append(lbl, badge, reset);
-      item.append(head, ta, note);
-      promptsList.appendChild(item);
-      autosizePrompt(ta);
-      updatePromptState(id);
-    });
-
-    const noneList = document.getElementById("prompts-none-list");
-    noneList.replaceChildren(...Object.entries(NO_PROMPT_ACTIONS).map(([id, text]) => {
-      const li = document.createElement("li");
-      li.className = "prompt-notes-item";
-      const name = document.createElement("span");
-      name.className = "label";
-      name.textContent = ACTION_LABELS[id] || id;
-      const desc = document.createElement("span");
-      desc.className = "text-muted";
-      desc.textContent = text;
-      li.append(name, desc);
-      return li;
+      reset.addEventListener("click", () => { show(DEFAULT_PROMPTS[id]); saveNow(); ta.focus(); });
+      head.append(label, badge, reset);
+      item.append(head, element("p", "text-muted", PROMPT_ONLY_NOTES[id]), ta);
+      show(editor.other[id]);
+      return item;
     }));
-
-    updatePromptsSummary();
+    for (const ta of document.querySelectorAll("#other-prompts-list textarea")) autosizePrompt(ta);
   }
 
-  // Stores only customised prompts (load and background.js fall back to the
-  // default for missing ids). Keys the editor doesn't own are preserved.
-  async function savePrompts() {
-    const { customPrompts: stored = {} } = await chrome.storage.local.get("customPrompts");
-    const saved = {};
-    for (const [id, value] of Object.entries(stored)) {
-      if (!EDITABLE_PROMPT_IDS.includes(id)) saved[id] = value;
-    }
-    EDITABLE_PROMPT_IDS.forEach(id => {
-      const ta = document.getElementById(`prompt-${id}`);
-      if (!ta) {
-        if (stored[id]) saved[id] = stored[id];
-      } else if (isCustomPrompt(id, ta.value)) {
-        saved[id] = ta.value.trim();
-      }
-    });
-    await chrome.storage.local.set({ customPrompts: saved });
-    flashSaved();
+  keepWordsBox.addEventListener("input", () => {
+    if (!editor) return;
+    editor.keepWords = keepWordsBox.value;
+    autosizePrompt(keepWordsBox);
+    schedulePromptSave();
+  });
+  keepWordsBox.addEventListener("blur", flushPromptSave);
+
+  // One form for both: a translation needs only the language.
+  function openAddForm(kind) {
+    const translation = kind === "translation";
+    addForm.dataset.kind = kind || "";
+    addForm.hidden = !kind;
+    addPromptBtn.setAttribute("aria-expanded", String(kind === "prompt"));
+    addTranslationBtn.setAttribute("aria-expanded", String(translation));
+    if (!kind) return;
+    addForm.reset();
+    document.getElementById("add-action-name-label").textContent = translation ? "Language" : "Name";
+    addName.placeholder = translation ? "German, Spanish (Mexico)…" : "Explain like I'm five";
+    document.getElementById("add-action-prompt-field").hidden = translation;
+    addPrompt.required = !translation;
+    addName.focus();
   }
+
+  addPromptBtn.addEventListener("click", () => openAddForm(addForm.dataset.kind === "prompt" ? null : "prompt"));
+  addTranslationBtn.addEventListener("click", () => openAddForm(addForm.dataset.kind === "translation" ? null : "translation"));
+  document.getElementById("add-action-cancel").addEventListener("click", () => {
+    const opener = addForm.dataset.kind === "translation" ? addTranslationBtn : addPromptBtn;
+    openAddForm(null);
+    opener.focus();
+  });
+  addForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const name = addName.value.trim();
+    const translation = addForm.dataset.kind === "translation";
+    if (!name) return addName.focus();
+    if (!translation && !addPrompt.value.trim()) return addPrompt.focus();
+    const action = {
+      id: `custom_${Date.now()}`,
+      label: translation ? `Translate → ${name}` : name,
+      prompt: translation ? translatePrompt(name) : addPrompt.value.trim()
+    };
+    // Next to the other translations when there are any, so they share the submenu.
+    const after = translation ? editor.actions.findLastIndex(other => /^Translate\s*→/.test(other.label)) : -1;
+    editor.actions.splice(after >= 0 ? after + 1 : editor.actions.length, 0, action);
+    openAddForm(null);
+    renderActions();
+    saveNow();
+    const row = actionsListEl.querySelector(`[data-id="${action.id}"]`);
+    row.scrollIntoView({ block: "center" });
+    row.querySelector(".action-toggle").focus({ preventScroll: true });
+  });
+
+  restoreActionsBtn.addEventListener("click", () => {
+    if (!confirm("Restore the default actions?\n\nDeleted ones come back, and edited ones return to their original name, prompt and order. The actions you added stay.")) return;
+    editor.actions = [...defaultActions(), ...editor.actions.filter(action => !isBuiltInAction(action.id))];
+    renderActions();
+    saveNow();
+    // The button is now disabled; park focus on the status next to it.
+    actionsStatus.focus();
+  });
 
   // The popup can close at any moment; don't lose the last keystrokes.
   window.addEventListener("pagehide", () => { flushPromptSave(); });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") flushPromptSave();
-  });
-
-  resetPromptsBtn.addEventListener("click", async () => {
-    if (!confirm("Reset all prompts to defaults? Your custom prompts will be lost.")) return;
-    clearTimeout(promptSaveTimer);
-    promptSaveTimer = null;
-    await promptSaveChain.catch(() => {});
-    await chrome.storage.local.remove("customPrompts");
-    await loadPrompts();
-    // The button is now disabled; park focus on the status next to it (it is
-    // a live region, so "All prompts use defaults" is announced too).
-    document.getElementById("prompts-custom-status").focus();
-    flashSaved();
   });
 
   // Toggle API Key visibility
@@ -850,6 +998,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("shortcut-fix-selected").textContent = fixSelCmd?.shortcut || "Not set";
     document.getElementById("shortcut-ai-prompt").textContent = aiPromptCmd?.shortcut || "Not set";
     document.getElementById("shortcut-open-refine").textContent = reviewCmd?.shortcut || "Not set";
+    document.getElementById("shortcut-undo-last").textContent = commands.find(c => c.name === "undo_last")?.shortcut || "Not set";
     document.getElementById("shortcut-autoselect-label").textContent = fixCmd?.shortcut || "Not set";
     const voiceShortcut = commands.find(c => c.name === "voice_input")?.shortcut || "Not set";
     document.getElementById("shortcut-voice-input").textContent = voiceShortcut;
@@ -881,7 +1030,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // Function to render history
+  let actionSettings = {};
   async function renderHistory() {
+    actionSettings = await chrome.storage.local.get(ACTION_STORAGE_KEYS);
     const {
       history = [],
       lifetimeStats = { count: 0, totalTimeMs: 0, totalTokens: 0 }
@@ -1175,14 +1326,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     const head = document.createElement("div");
     head.className = "history-head";
 
-    const actionLabel = ACTION_LABELS[item.action] || "Fix spelling & grammar";
+    const label = actionLabel(actionSettings, item.action);
     const actionBadge = document.createElement("span");
     actionBadge.className = "badge badge-secondary";
-    actionBadge.title = actionLabel;
+    actionBadge.title = label;
     // The inner span carries the ellipsis (an inline-flex badge can't clip its own text).
     const actionBadgeLabel = document.createElement("span");
     actionBadgeLabel.className = "badge-label";
-    actionBadgeLabel.textContent = actionLabel;
+    actionBadgeLabel.textContent = label;
     actionBadge.append(actionBadgeLabel);
 
     const date = new Date(item.timestamp);

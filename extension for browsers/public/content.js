@@ -14,8 +14,15 @@ if (!window.lbxFixErrorsInjected) {
     if (request.action === "replaceText") {
       const { originalText, fixedText } = request;
       replaceSelectedText(originalText, fixedText)
-        .then(() => sendResponse({ status: "done", replaced: true }))
+        .then(changeId => sendResponse({ status: "done", replaced: true, changeId }))
         .catch(error => sendResponse({ replaced: false, error: error.message }));
+    } else if (request.action === "undoReplace") {
+      undoLastReplacement(request.changeId)
+        .then(() => sendResponse({ undone: true }))
+        .catch(error => sendResponse({ undone: false, error: error.message, original: error.original }));
+    } else if (request.action === "withdrawUndo") {
+      document.querySelector("#lbx-ai-toast [data-lbx-undo]")?.remove();
+      sendResponse({ status: "done" });
     } else if (request.action === "dismissReview") {
       // A new request is starting from the user's current selection; don't restore the old one.
       cancelCurrentReview?.({ restore: false });
@@ -24,7 +31,7 @@ if (!window.lbxFixErrorsInjected) {
       restoreSavedSelection();
       sendResponse({ status: "done" });
     } else if (request.action === "showToast") {
-      showToast(request.message, request.type, { copyText: request.copyText, timeoutMs: request.timeoutMs, durationMs: request.durationMs });
+      showToast(request.message, request.type, { copyText: request.copyText, copyLabel: request.copyLabel, canUndo: request.canUndo, timeoutMs: request.timeoutMs, durationMs: request.durationMs });
       if (sendResponse) sendResponse({ status: "done" });
     } else if (request.action === "showReplyAssistModal") {
       showReplyAssistPanel(request.selectedText);
@@ -651,14 +658,14 @@ if (!window.lbxFixErrorsInjected) {
     }
 
     if (typeof options.copyText === "string" && options.copyText) {
-      const copyBtn = makeButton("Copy result", { variant: "secondary", size: "sm" });
+      const copyBtn = makeButton(options.copyLabel || "Copy result", { variant: "secondary", size: "sm" });
       copyBtn.style.flexShrink = "0";
       copyBtn.onclick = async () => {
         copyBtn.disabled = true;
         try {
           await navigator.clipboard.writeText(options.copyText);
           // A later request may already have replaced this toast.
-          if (toast.contains(copyBtn)) showToast("Copied! Paste the result into your message.", "success");
+          if (toast.contains(copyBtn)) showToast(options.copyLabel ? "Copied to your clipboard." : "Copied! Paste the result into your message.", "success");
         } catch {
           if (toast.contains(copyBtn)) {
             textSpan.innerText = "Could not copy. Try again, or copy the result from extension history.";
@@ -667,6 +674,24 @@ if (!window.lbxFixErrorsInjected) {
         }
       };
       toast.appendChild(copyBtn);
+    }
+
+    if (options.canUndo) {
+      const undoBtn = makeButton("Undo", { variant: "secondary", size: "sm", title: "Put your original text back" });
+      undoBtn.dataset.lbxUndo = "";
+      // Keep the focus, and with it the caret, in the field.
+      undoBtn.onmousedown = event => event.preventDefault();
+      undoBtn.onclick = () => {
+        undoBtn.disabled = true;
+        chrome.runtime.sendMessage({ action: "undoLast" });
+      };
+      // The toast lets clicks through, so only its button can tell that the pointer is here.
+      undoBtn.addEventListener("mouseenter", () => clearTimeout(toast._hideTimer));
+      undoBtn.addEventListener("mouseleave", () => {
+        clearTimeout(toast._hideTimer);
+        toast._hideTimer = setTimeout(() => hideToast(toast), 3000);
+      });
+      toast.appendChild(undoBtn);
     }
 
     if (options.onRetry) {
@@ -1015,6 +1040,109 @@ if (!window.lbxFixErrorsInjected) {
     setTimeout(() => textarea.focus(), 50);
   }
 
+  // ── Undo of the last replacement ─────────────────────────────────────────
+  // What this frame changed last. It can be taken back only while the field still
+  // holds exactly what we put there, so newer edits are never lost.
+  let lastChange = null;
+
+  function rememberChange(change) {
+    lastChange = { ...change, id: crypto.randomUUID?.() || `${Date.now()}-${Math.random()}` };
+    return lastChange.id;
+  }
+
+  // The user went on editing: the Undo button goes away, and the browser's undo
+  // stack no longer ends with our edit.
+  document.addEventListener("input", event => {
+    if (!lastChange || !event.isTrusted || lastChange.busy) return;
+    lastChange.nativeUndo = false;
+    const target = event.composedPath()[0];
+    if (lastChange.element !== target && !lastChange.element?.contains(target)) return;
+    chrome.runtime.sendMessage({ action: "undoExpired", changeId: lastChange.id }).catch(() => {});
+    lastChange = null;
+  }, true);
+
+  // A range over the text between two offsets of el.textContent.
+  function rangeAtOffsets(el, start, end) {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let offset = 0, foundStart = false, node;
+    while ((node = walker.nextNode())) {
+      const nodeEnd = offset + node.length;
+      if (!foundStart && start < nodeEnd) {
+        range.setStart(node, start - offset);
+        foundStart = true;
+      }
+      if (foundStart && end <= nodeEnd) {
+        range.setEnd(node, end - offset);
+        return range;
+      }
+      offset = nodeEnd;
+    }
+    return null;
+  }
+
+  function selectRange(el, range) {
+    const selection = getSelectionFor(el);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  async function undoLastReplacement(changeId) {
+    const change = lastChange;
+    if (!change || change.id !== changeId) throw new Error("Nothing to undo: the text has changed since.");
+    const refuse = message => { throw Object.assign(new Error(message), { original: change.original }); };
+    change.busy = true;
+    try {
+      await UNDO[change.type](change, refuse);
+    } finally {
+      if (lastChange === change) lastChange = null;
+    }
+  }
+
+  const UNDO = {
+    async input({ element: el, before, after, start, end }, refuse) {
+      if (!el.isConnected || el.value !== after) refuse("The text has changed since, so it was left as it is.");
+      el.focus();
+      setInputValue(el, before);
+      el.setSelectionRange(start, end);
+      await new Promise(resolve => setTimeout(resolve, 50));
+      if (!el.isConnected || el.value !== before) refuse("The field did not take the original text back.");
+    },
+
+    async contenteditable({ element: el, before, after, start, tail, nativeUndo, original }, refuse) {
+      if (!el.isConnected || el.textContent !== after) refuse("The text has changed since, so it was left as it is.");
+      el.focus();
+      const settle = () => new Promise(resolve => setTimeout(resolve, 50));
+      // The browser's own undo also brings formatting back.
+      if (nativeUndo) {
+        document.execCommand("undo");
+        await settle();
+        if (el.isConnected && el.textContent === before) return;
+        if (el.isConnected && el.textContent !== after) { document.execCommand("redo"); await settle(); }
+        if (!el.isConnected || el.textContent !== after) refuse("The editor did not take the original text back.");
+      }
+      const range = rangeAtOffsets(el, start, after.length - tail);
+      if (!range) refuse("The editor did not take the original text back.");
+      selectRange(el, range);
+      if (!document.execCommand("insertText", false, original)) refuse("The editor did not take the original text back.");
+      await settle();
+      const plain = text => text.replace(/[\s\u200B]/g, "");
+      if (!el.isConnected || plain(el.textContent) !== plain(before)) refuse("The editor did not take the original text back.");
+    },
+
+    async selection({ node, fragment, after }, refuse) {
+      if (!node.isConnected || node.data !== after) refuse("The text has changed since, so it was left as it is.");
+      node.replaceWith(fragment);
+    }
+  };
+
+  // Through the prototype setter, so React and others notice the new value.
+  function setInputValue(el, value) {
+    Object.getOwnPropertyDescriptor(el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value").set.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
   // When a selection boundary sits immediately next to an inline element (e.g. a
   // Slack @mention chip left in place by excludeEdgeAtomicNodes),
   // execCommand("insertText") tends to type INTO that element instead of beside
@@ -1061,6 +1189,7 @@ if (!window.lbxFixErrorsInjected) {
   // execCommand("insertText") deletes the whole selection but the host page's
   // own editor sometimes fails to reconcile that and clears the field. Detect
   // that and restore the original text so the user's message isn't lost.
+  // Resolves to true when the browser's own undo can take the edit back exactly.
   async function insertTextGuarded(el, replacement, original) {
     const before = el.innerText;
     const sel = getSelectionFor(el);
@@ -1082,6 +1211,7 @@ if (!window.lbxFixErrorsInjected) {
     if (original !== replacement && el.innerText === before) {
       throw new Error("The editor did not keep the replacement. Copy the result from extension history and paste it manually.");
     }
+    return !buffers.length;
   }
 
   function recoverEditableRange(info) {
@@ -1108,7 +1238,9 @@ if (!window.lbxFixErrorsInjected) {
     return null;
   }
 
+  // Resolves to the id of the change for undo, or undefined when nothing changed.
   async function replaceSelectedText(original, replacement) {
+    lastChange = null;
     // If we have a saved selection from Reply Assist, restore it and use it
     if (savedSelectionInfo) {
       const info = savedSelectionInfo;
@@ -1123,18 +1255,16 @@ if (!window.lbxFixErrorsInjected) {
         }
         el.focus();
         const value = el.value;
-        const setter = Object.getOwnPropertyDescriptor(el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value").set;
         const expected = value.substring(0, info.start) + replacement + value.substring(info.end);
-        setter.call(el, expected);
-        el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
+        setInputValue(el, expected);
         el.setSelectionRange(info.start, info.start + replacement.length);
         await new Promise(resolve => setTimeout(resolve, 50));
         if (!el.isConnected || el.value !== expected) {
           throw new Error("The field did not keep the replacement. Copy the result from extension history and paste it manually.");
         }
         if (savedSelectionInfo === info) savedSelectionInfo = null;
-        return;
+        if (original === replacement) return;
+        return rememberChange({ type: "input", element: el, before: value, after: expected, start: info.start, end: info.end, original });
       }
 
       if (info.type === "contenteditable" && info.element && info.range) {
@@ -1150,9 +1280,16 @@ if (!window.lbxFixErrorsInjected) {
         const sel = getSelectionFor(el);
         sel.removeAllRanges();
         sel.addRange(info.range);
-        await insertTextGuarded(el, replacement, original);
+        const before = el.textContent;
+        const head = document.createRange();
+        head.selectNodeContents(el);
+        head.setEnd(info.range.startContainer, info.range.startOffset);
+        const start = head.toString().length;
+        const tail = before.length - start - info.range.toString().length;
+        const nativeUndo = await insertTextGuarded(el, replacement, original);
         if (savedSelectionInfo === info) savedSelectionInfo = null;
-        return;
+        if (original === replacement) return;
+        return rememberChange({ type: "contenteditable", element: el, before, after: el.textContent, start, tail, nativeUndo, original });
       }
 
       if (info.type === "selection" && info.range) {
@@ -1162,10 +1299,12 @@ if (!window.lbxFixErrorsInjected) {
         const sel = window.getSelection();
         sel.removeAllRanges();
         sel.addRange(info.range);
-        info.range.deleteContents();
-        info.range.insertNode(document.createTextNode(replacement));
+        const fragment = info.range.extractContents();
+        const node = document.createTextNode(replacement);
+        info.range.insertNode(node);
         if (savedSelectionInfo === info) savedSelectionInfo = null;
-        return;
+        if (original === replacement) return;
+        return rememberChange({ type: "selection", node, fragment, after: replacement, original });
       }
       throw new Error("The original field is no longer available. Copy the result from extension history and paste it manually.");
     }
@@ -1184,16 +1323,6 @@ if (!window.lbxFixErrorsInjected) {
     host.dataset.reviewId = request.reviewId;
     host.style.cssText = "all:initial;position:fixed;right:20px;bottom:20px;max-width:calc(100% - 40px);z-index:2147483647;";
     const shadow = host.attachShadow({ mode: "open" });
-    const actions = [
-      ["fixGrammar", "Fix spelling & grammar"], ["addPolish", "Add polish"],
-      ["toneFormal", "Make more formal"], ["toneCasual", "Make more casual"],
-      ["toneEmpathetic", "Make more empathetic"], ["toneEmojis", "Add emojis"],
-      ["emailStyle", "Rewrite as an email"], ["makeShorter", "Make shorter"],
-      ["makeLonger", "Make longer"], ["translatePolish", "Translate to Polish"],
-      ["translateUkrainian", "Translate to Ukrainian"], ["translateEnglish", "Translate to English"],
-      ["formatMarkdown", "Format as Markdown"], ["formatSlack", "Format for Slack"],
-      ["translit", "Fix keyboard layout"], ["aiPrompt", "Use as an AI prompt"]
-    ];
     shadow.innerHTML = `
       <style>
         :host{color-scheme:dark}
@@ -1250,9 +1379,9 @@ if (!window.lbxFixErrorsInjected) {
     const source = $("source"), result = $("result"), actionSelect = $("action");
     let lastResult = null;
     let processing = false;
-    for (const [value, label] of actions) {
+    for (const { id, label } of request.actions) {
       const option = document.createElement("option");
-      option.value = value; option.textContent = label; actionSelect.appendChild(option);
+      option.value = id; option.textContent = label; actionSelect.appendChild(option);
     }
     actionSelect.value = request.actionId || "fixGrammar";
     source.value = request.original || "";

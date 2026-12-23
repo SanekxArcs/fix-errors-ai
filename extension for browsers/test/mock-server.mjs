@@ -28,7 +28,7 @@ export async function startMockServer(port = 0) {
 
   async function respondAI(res, provider, prompt) {
     const text = extractText(prompt);
-    state.requests.push({ at: Date.now(), provider, mode: state.mode, text });
+    state.requests.push({ at: Date.now(), provider, mode: state.mode, text, prompt });
     const json = (status, body, headers = {}) => {
       res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
       res.end(JSON.stringify(body));

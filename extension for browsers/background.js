@@ -1,4 +1,4 @@
-importScripts('constants.js', 'model-limits.js', 'learning.js');
+importScripts('constants.js', 'actions.js', 'model-limits.js', 'learning.js');
 
 // Use onInstalled to setup the context menus. Always clear existing ones first.
 chrome.runtime.onInstalled.addListener(() => {
@@ -68,95 +68,36 @@ async function cleanUpVoiceText(request) {
   }
 }
 
+// The menu follows the user's action list. Rebuilds are chained: two at once
+// would create the same ids twice.
+let menuChain = Promise.resolve();
+
 function createContextMenus() {
-  chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({
-      id: "aiTextTools",
-      title: "AI Text Tools",
-      contexts: ["selection"]
+  menuChain = menuChain.then(async () => {
+    const stored = await chrome.storage.local.get(ACTION_STORAGE_KEYS);
+    await chrome.contextMenus.removeAll();
+    const add = item => chrome.contextMenus.create({ contexts: ["selection"], ...item }, () => {
+      if (chrome.runtime.lastError) console.warn("Could not add a menu item:", chrome.runtime.lastError.message);
     });
-    chrome.contextMenus.create({
-      id: "reviewText",
-      parentId: "aiTextTools",
-      title: "Review before applying…",
-      contexts: ["selection"]
+    // "&" marks an access key and "%s" stands for the selection in menu titles.
+    const title = text => text.replace(/&/g, "&&").replace(/%s/g, "% s");
+    add({ id: "aiTextTools", title: "AI Text Tools" });
+    add({ id: "reviewText", parentId: "aiTextTools", title: "Review before applying…" });
+    const menu = actionMenu(actionList(stored));
+    if (menu.length) add({ id: "actionsSeparator", parentId: "aiTextTools", type: "separator" });
+    menu.forEach((entry, index) => {
+      if (!entry.children) return add({ id: entry.id, parentId: "aiTextTools", title: title(entry.title) });
+      const groupId = `group:${index}`;
+      add({ id: groupId, parentId: "aiTextTools", title: title(entry.title) });
+      for (const child of entry.children) add({ id: child.id, parentId: groupId, title: title(child.title) });
     });
-
-    // 1. Add polish
-    chrome.contextMenus.create({
-      id: "addPolish",
-      parentId: "aiTextTools",
-      title: "Add polish",
-      contexts: ["selection"]
-    });
-
-    // 2. Fix spelling and grammar
-    chrome.contextMenus.create({
-      id: "fixGrammar",
-      parentId: "aiTextTools",
-      title: "Fix spelling and grammar",
-      contexts: ["selection"]
-    });
-
-    chrome.contextMenus.create({ id: "sep1", parentId: "aiTextTools", type: "separator", contexts: ["selection"] });
-
-    // 3. Change tone (submenu)
-    chrome.contextMenus.create({
-      id: "changeTone",
-      parentId: "aiTextTools",
-      title: "Change tone \u25ba",
-      contexts: ["selection"]
-    });
-    chrome.contextMenus.create({ id: "toneFormal", parentId: "changeTone", title: "Formal", contexts: ["selection"] });
-    chrome.contextMenus.create({ id: "toneCasual", parentId: "changeTone", title: "Casual", contexts: ["selection"] });
-    chrome.contextMenus.create({ id: "toneEmpathetic", parentId: "changeTone", title: "Empathetic", contexts: ["selection"] });
-    chrome.contextMenus.create({ id: "toneEmojis", parentId: "changeTone", title: "Add emojis", contexts: ["selection"] });
-
-    // 4. Official email style
-    chrome.contextMenus.create({
-      id: "emailStyle",
-      parentId: "aiTextTools",
-      title: "Rewrite in official email style",
-      contexts: ["selection"]
-    });
-
-    chrome.contextMenus.create({ id: "sep2", parentId: "aiTextTools", type: "separator", contexts: ["selection"] });
-
-    // 5. Make shorter
-    chrome.contextMenus.create({ id: "makeShorter", parentId: "aiTextTools", title: "Make shorter", contexts: ["selection"] });
-
-    // 6. Make longer
-    chrome.contextMenus.create({ id: "makeLonger", parentId: "aiTextTools", title: "Make longer", contexts: ["selection"] });
-
-    chrome.contextMenus.create({ id: "sep3", parentId: "aiTextTools", type: "separator", contexts: ["selection"] });
-
-    // 7. Translate (submenu)
-    chrome.contextMenus.create({
-      id: "translate",
-      parentId: "aiTextTools",
-      title: "Translate (with fix & grammar) \u25ba",
-      contexts: ["selection"]
-    });
-    chrome.contextMenus.create({ id: "translatePolish", parentId: "translate", title: "To Polish", contexts: ["selection"] });
-    chrome.contextMenus.create({ id: "translateUkrainian", parentId: "translate", title: "To Ukrainian", contexts: ["selection"] });
-    chrome.contextMenus.create({ id: "translateEnglish", parentId: "translate", title: "To English (US)", contexts: ["selection"] });
-
-    chrome.contextMenus.create({ id: "sep4", parentId: "aiTextTools", type: "separator", contexts: ["selection"] });
-
-    // 8. Format in Markdown
-    chrome.contextMenus.create({ id: "formatMarkdown", parentId: "aiTextTools", title: "Format in Markdown", contexts: ["selection"] });
-
-    // 9. Format Slack message
-    chrome.contextMenus.create({ id: "formatSlack", parentId: "aiTextTools", title: "Format Slack message", contexts: ["selection"] });
-
-    chrome.contextMenus.create({ id: "sep5", parentId: "aiTextTools", type: "separator", contexts: ["selection"] });
-
-    // 10. Fix keyboard layout
-    chrome.contextMenus.create({ id: "translit", parentId: "aiTextTools", title: "Fix keyboard layout (UA\u2194EN)", contexts: ["selection"] });
-  });
+  }).catch(error => console.warn("Could not update the menu:", error));
+  return menuChain;
 }
 
-const ACTION_IDS = new Set(Object.keys(DEFAULT_PROMPTS));
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && "actions" in changes) createContextMenus();
+});
 
 // One running direct request per tab, so cancelling in one tab never stops another.
 const tabJobs = new Map();
@@ -254,6 +195,16 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     takeSessionValue(`replyAssist:${sender.tab.id}`).then(target => {
       processTextWithAI(selectedText, sender.tab, "replyAssist", context, null, null, target?.frameId ?? 0);
     });
+  } else if (request.action === "undoLast") {
+    if (sender.tab) undoLastChange(sender.tab);
+  } else if (request.action === "undoExpired") {
+    if (!sender.tab) return;
+    const key = undoKey(sender.tab.id);
+    chrome.storage.session.get(key).then(async ({ [key]: change }) => {
+      if (change?.changeId !== request.changeId) return;
+      await chrome.storage.session.remove(key);
+      notifyTab(sender.tab.id, { action: "withdrawUndo" });
+    });
   } else if (request.action === "retryAI") {
     if (!sender.tab) return;
     takeSessionValue(`retry:${sender.tab.id}`).then(retry => {
@@ -307,7 +258,8 @@ chrome.contextMenus.onClicked.addListener(handleContextMenuClick);
 
 async function handleContextMenuClick(info, tab) {
   const action = info.menuItemId;
-  if ((!ACTION_IDS.has(action) && action !== "reviewText") || !info.selectionText) return;
+  if (!info.selectionText) return;
+  if (action !== "reviewText" && !findAction(await chrome.storage.local.get(ACTION_STORAGE_KEYS), action)) return;
   const frameId = info.frameId ?? 0;
   let selection;
   try {
@@ -331,7 +283,7 @@ async function handleContextMenuClick(info, tab) {
 chrome.commands.onCommand.addListener(command => handleCommand(command));
 
 async function handleCommand(command) {
-  if (!["fix_grammar", "fix_selected", "ai_prompt", "open_refine", "voice_input"].includes(command)) return;
+  if (!["fix_grammar", "fix_selected", "ai_prompt", "open_refine", "undo_last", "voice_input"].includes(command)) return;
   reportShortcutStatus("…", "#6377e8");
   let tab;
   try {
@@ -343,6 +295,11 @@ async function handleCommand(command) {
       return;
     }
     await injectContentScript(tab.id);
+    if (command === "undo_last") {
+      await undoLastChange(tab);
+      reportShortcutStatus("✓", "#16845b");
+      return;
+    }
     if (command !== "open_refine") await notifyTab(tab.id, { action: "dismissReview" });
     const frameId = await focusedFrameId(tab.id);
     if (command === "fix_grammar") {
@@ -420,6 +377,10 @@ function reportShortcutStatus(text, color) {
 
 async function openReview(tab, selection, action) {
   const reviewId = crypto.randomUUID();
+  const stored = await chrome.storage.local.get(ACTION_STORAGE_KEYS);
+  const actions = actionList(stored).map(({ id }) => ({ id, label: actionLabel(stored, id) }));
+  // Review starts with the grammar fix even when it was deleted from the list.
+  if (!actions.some(({ id }) => id === action)) actions.unshift({ id: action, label: actionLabel(stored, action) });
   await chrome.storage.session.set({ [`review:${reviewId}`]: {
     tabId: tab.id,
     frameId: selection.frameId ?? 0,
@@ -433,6 +394,7 @@ async function openReview(tab, selection, action) {
     reviewId,
     original: selection.text || "",
     actionId: action,
+    actions,
     canReplace: Boolean(selection.hadEditableTarget)
   });
 }
@@ -445,7 +407,7 @@ async function processReview(request, sendResponse) {
     const { [`review:${request.reviewId}`]: review } = await chrome.storage.session.get(`review:${request.reviewId}`);
     if (!review) throw new Error("This review has expired. Select the text again to start over.");
     const actionId = request.actionId;
-    if (!ACTION_IDS.has(actionId)) throw new Error("Choose a valid writing action.");
+    if (!findAction(await chrome.storage.local.get(ACTION_STORAGE_KEYS), actionId)) throw new Error("Choose a valid writing action.");
     const sourceText = String(request.text ?? review.original ?? "");
     if (!sourceText.trim()) throw new Error("Enter some text to refine first.");
     if (actionId === "translit") {
@@ -476,6 +438,7 @@ async function commitReview(request) {
   await injectContentScript(review.tabId);
   const frame = { frameId: review.frameId ?? 0 };
   let replaced = false;
+  let changeId;
   if (review.canReplace) {
     const response = await chrome.tabs.sendMessage(review.tabId, {
       action: "replaceText",
@@ -484,6 +447,8 @@ async function commitReview(request) {
     }, frame);
     if (!response?.replaced) throw new Error(response?.error || "The original field is no longer available. Your result is copied; paste it where you need it.");
     replaced = true;
+    changeId = response.changeId;
+    await offerUndo(review.tabId, frame.frameId, { replaced, changeId });
   } else {
     await chrome.tabs.sendMessage(review.tabId, { action: "restoreSelection" }, frame);
   }
@@ -497,6 +462,7 @@ async function commitReview(request) {
     responseTimeMs: request.responseTimeMs || 0
   });
   await chrome.storage.session.remove(key);
+  if (changeId) notifyTab(review.tabId, { action: "showToast", message: "Applied and copied.", type: "success", durationMs: 7000, canUndo: true });
   return { replaced };
 }
 
@@ -604,6 +570,7 @@ async function processTranslit(originalText, tab, frameId = 0) {
   }
 
   const outcome = await applyGeneratedText(tab.id, originalText, fixedText, frameId);
+  await offerUndo(tab.id, frameId, outcome);
   await addHistoryEntry({
     timestamp: new Date().toISOString(),
     original: originalText,
@@ -621,16 +588,39 @@ async function processTranslit(originalText, tab, frameId = 0) {
 async function applyGeneratedText(tabId, originalText, fixedText, frameId = 0) {
   try {
     const response = await chrome.tabs.sendMessage(tabId, { action: "replaceText", originalText, fixedText }, { frameId });
-    return response?.replaced ? { replaced: true } : { replaced: false, error: response?.error || "The page did not confirm the replacement." };
+    return response?.replaced ? { replaced: true, changeId: response.changeId } : { replaced: false, error: response?.error || "The page did not confirm the replacement." };
   } catch (error) {
     return { replaced: false, error: error.message };
   }
 }
 
+// Undo: the frame that made the change remembers it (content.js); the worker only
+// remembers which frame that was, in session storage because it can go idle first.
+const undoKey = tabId => `undo:${tabId}`;
+
+async function offerUndo(tabId, frameId, outcome) {
+  if (outcome.replaced && outcome.changeId) await chrome.storage.session.set({ [undoKey(tabId)]: { frameId, changeId: outcome.changeId } });
+  else await chrome.storage.session.remove(undoKey(tabId));
+}
+
+async function undoLastChange(tab) {
+  const change = await takeSessionValue(undoKey(tab.id));
+  const toast = (message, type, extra = {}) => notifyTab(tab.id, { action: "showToast", message, type, ...extra });
+  if (!change) return toast("Nothing to undo.", "info");
+  let response;
+  try {
+    response = await chrome.tabs.sendMessage(tab.id, { action: "undoReplace", changeId: change.changeId }, { frameId: change.frameId });
+  } catch {
+    // The page or the frame was reloaded.
+  }
+  if (response?.undone) return toast("Undone. Your original text is back.", "success");
+  return toast(response?.error || "Nothing to undo: the page has changed.", "error", { copyText: response?.original, copyLabel: "Copy original" });
+}
+
 // Say why a result was not applied; the Copy button keeps the result usable.
 function outcomeToast(outcome, fixedText, successMessage) {
   // A message that lists corrections needs longer on screen than a bare "Done!".
-  if (outcome.replaced) return { action: "showToast", message: successMessage, type: "success", durationMs: successMessage.length > 24 ? 7000 : undefined };
+  if (outcome.replaced) return { action: "showToast", message: successMessage, type: "success", durationMs: successMessage.length > 24 || outcome.changeId ? 7000 : undefined, canUndo: Boolean(outcome.changeId) };
   return {
     action: "showToast",
     message: `Not applied: ${outcome.error || "the page did not accept the text."}`,
@@ -700,6 +690,7 @@ async function processTextWithAI(originalText, tab, action, context = "", modelO
     const fixedText = matchEdgeWhitespace(originalText, result.text);
 
     const outcome = await applyGeneratedText(tab.id, originalText, fixedText, frameId);
+    await offerUndo(tab.id, frameId, outcome);
     await addHistoryEntry({
       timestamp: new Date().toISOString(),
       original: composeWithEdges(originalText, edgeInfo),
@@ -798,9 +789,9 @@ async function callConfiguredAI(text, settings, action, signal, context = "", ov
     const deadline = AbortSignal.timeout(timeoutMs);
     const attempt = signal ? AbortSignal.any([signal, deadline]) : deadline;
     try {
-      if (selection.provider === "lmstudio") return await callLMStudioAI(text, selection.url, selection.model, action, [], attempt, context);
+      if (selection.provider === "lmstudio") return await callLMStudioAI(text, selection.url, selection.model, action, attempt, context);
       if (!settings.geminiApiKey) throw new Error("Add your Gemini API key in the extension settings before processing text.");
-      return await callGeminiAI(text, settings.geminiApiKey, action, selection.model, "", [], attempt, context);
+      return await callGeminiAI(text, settings.geminiApiKey, action, selection.model, "", attempt, context);
     } catch (error) {
       if (deadline.aborted && !signal?.aborted) throw requestTimeoutFailure(selection, timeoutMs);
       throw error;
@@ -855,25 +846,8 @@ function emptyGeminiReason(data, candidate) {
   }
 }
 
-async function callGeminiAI(text, apiKey, action, primaryModel = DEFAULT_GEMINI_MODEL, fallbackModel = "", history = [], signal = null, context = "") {
-  const { customPrompts = {} } = await chrome.storage.local.get("customPrompts");
-  const template = customPrompts[action] || DEFAULT_PROMPTS[action] || DEFAULT_PROMPTS.fixGrammar;
-
-  let prompt = "";
-  if (action === "aiPrompt") {
-    prompt = text;
-  } else if (action === "replyAssist") {
-    const contextPart = context ? `\n\nContext (surrounding conversation):\n"${context}"` : "";
-    prompt = `${template}${contextPart}\n\nText to refine:\n"${text}"`;
-  } else {
-    // Add history as context if provided
-    if (history && history.length > 0) {
-      const historyText = history.slice(0, 5).reverse().map(h => `Original: ${h.original}\nFixed: ${h.fixed}`).join("\n---\n");
-      prompt = `Here is some context from previous requests:\n${historyText}\n\n---\n\n${template}\n\nText: "${text}"`;
-    } else {
-      prompt = `${template}\n\nText: "${text}"`;
-    }
-  }
+async function callGeminiAI(text, apiKey, action, primaryModel = DEFAULT_GEMINI_MODEL, fallbackModel = "", signal = null, context = "") {
+  const prompt = buildPrompt(await chrome.storage.local.get(ACTION_STORAGE_KEYS), action, text, context);
 
   const modelsToTry = [primaryModel];
   if (fallbackModel && fallbackModel !== primaryModel) {
@@ -945,24 +919,8 @@ async function callGeminiAI(text, apiKey, action, primaryModel = DEFAULT_GEMINI_
   throw lastError || new Error("Gemini request failed");
 }
 
-async function callLMStudioAI(text, baseUrl, model, action, history = [], signal = null, context = "") {
-  const { customPrompts = {} } = await chrome.storage.local.get("customPrompts");
-  const template = customPrompts[action] || DEFAULT_PROMPTS[action] || DEFAULT_PROMPTS.fixGrammar;
-
-  let prompt = "";
-  if (action === "aiPrompt") {
-    prompt = text;
-  } else if (action === "replyAssist") {
-    const contextPart = context ? `\n\nContext (surrounding conversation):\n"${context}"` : "";
-    prompt = `${template}${contextPart}\n\nText to refine:\n"${text}"`;
-  } else {
-    if (history && history.length > 0) {
-      const historyText = history.slice(0, 5).reverse().map(h => `Original: ${h.original}\nFixed: ${h.fixed}`).join("\n---\n");
-      prompt = `Here is some context from previous requests:\n${historyText}\n\n---\n\n${template}\n\nText: "${text}"`;
-    } else {
-      prompt = `${template}\n\nText: "${text}"`;
-    }
-  }
+async function callLMStudioAI(text, baseUrl, model, action, signal = null, context = "") {
+  const prompt = buildPrompt(await chrome.storage.local.get(ACTION_STORAGE_KEYS), action, text, context);
 
   const url = `${baseUrl.replace(/\/+$/, "")}/v1/chat/completions`;
   const quotaKey = modelLimitKey("lmstudio", model, baseUrl);

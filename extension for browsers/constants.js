@@ -47,7 +47,7 @@ const ACTION_LABELS = {
   translit:          "Fix keyboard layout (UA↔EN)",
   voiceCleanup:      "Voice input (beta)",
   replyAssist:       "Reply Assist",
-  aiPrompt:          "AI Prompt (custom)"
+  aiPrompt:          "Use the text as an AI prompt"
 };
 
 // Flash-Lite is the sweet spot for short rewrites: fast, cheap, and more than

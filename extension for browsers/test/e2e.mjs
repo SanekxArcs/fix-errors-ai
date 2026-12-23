@@ -3,6 +3,7 @@
 //   npm run test:e2e              build, then run all scenarios headless
 //   HEADED=1 npm run test:e2e     watch it run
 //   ONLY=iframe npm run test:e2e  run scenarios whose name contains "iframe"
+//   SHARD=1/3 node test/e2e.mjs   run every third scenario, to split a run over processes
 import { chromium } from 'playwright-core';
 import { existsSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
@@ -364,6 +365,184 @@ scenario('two tabs: cancelling one does not cancel the other', async (page) => {
   } finally { await other.close(); }
 }, { mode: 'slow', delayMs: 3000 });
 
+// ── Undo ───────────────────────────────────────────────────────────────────
+const undoButton = page => page.locator('#lbx-ai-toast button', { hasText: 'Undo' });
+async function undoRestores(page, options) {
+  const { before } = await fixField(page, options);
+  const target = options.frame || page;
+  const mark = await toastMark(page);
+  await undoButton(page).click();
+  const feedback = await waitForFeedback(page, mark);
+  const after = await target.evaluate(s => window.__value(s), options.selector);
+  assert(feedback.type === 'success' && /Undone/.test(feedback.text), `${feedback.type}: ${feedback.text}`);
+  // Editors turn a space at the edge of an edit into a non-breaking one.
+  const same = text => text.replace(/\u00a0/g, ' ');
+  assert(same(after) === same(before), `Not restored.\n      before: ${JSON.stringify(before)}\n      after:  ${JSON.stringify(after)}`);
+}
+scenario('undo: input', page => undoRestores(page, { selector: '#plain-input', needle: 'teh' }));
+scenario('undo: textarea with several lines', page => undoRestores(page, { selector: '#textarea' }));
+scenario('undo: React-style controlled input', async page => {
+  await undoRestores(page, { selector: '#react-input' });
+  await page.waitForTimeout(400);
+  assert(/teh|adress|recieve|wierd|seperate|definately/.test(await value(page, '#react-input')), 'React state brought the fix back');
+});
+scenario('undo: contenteditable', page => undoRestores(page, { selector: '#ce-single' }));
+scenario('undo: contenteditable with paragraphs keeps its markup', async page => {
+  const html = () => page.evaluate(() => document.querySelector('#ce-multi').innerHTML);
+  const before = await html();
+  await undoRestores(page, { selector: '#ce-multi' });
+  assert(await html() === before, `${before}\n${await html()}`);
+});
+scenario('undo: Slack-style editor keeps the @mention chip', async page => {
+  await undoRestores(page, { selector: '#ce-mention' });
+  assert(await page.evaluate(() => document.querySelector('#ce-mention .mention')?.textContent === '@Anna'), 'Mention chip was damaged');
+});
+scenario('undo: iframe textarea', page => undoRestores(page, { selector: '#frame-field', frame: page.frame({ url: /frame\.html/ }) }));
+scenario('undo: read-only page text', page => undoRestores(page, { selector: '#readonly', via: 'menu:fixGrammar' }));
+scenario('undo: shortcut works after the worker forgot its state', async page => {
+  const { before } = await fixField(page, { selector: '#plain-input' });
+  await simulateWorkerRestart();
+  const mark = await toastMark(page);
+  command(page, 'undo_last');
+  const feedback = await waitForFeedback(page, mark);
+  assert(feedback.type === 'success' && await value(page, '#plain-input') === before, `${feedback.type}: ${feedback.text}`);
+});
+scenario('undo: after typing the button goes away and the text stays', async page => {
+  for (const selector of ['#plain-input', '#ce-single']) {
+    await fixField(page, { selector });
+    await undoButton(page).waitFor({ timeout: 1000 });
+    await page.locator(selector).press('End');
+    await page.locator(selector).pressSequentially(' more');
+    await undoButton(page).waitFor({ state: 'detached', timeout: 2000 });
+    const typed = await value(page, selector);
+    const mark = await toastMark(page);
+    command(page, 'undo_last');
+    const feedback = await waitForFeedback(page, mark);
+    assert(/Nothing to undo/.test(feedback.text) && /more/.test(typed) && await value(page, selector) === typed, `${feedback.text} / ${await value(page, selector)}`);
+  }
+});
+scenario('undo: a page script changed the text, so the original is offered to copy', async page => {
+  await fixField(page, { selector: '#plain-input' });
+  await page.evaluate(() => { document.querySelector('#plain-input').value = 'set by the page'; });
+  const mark = await toastMark(page);
+  await undoButton(page).click();
+  const feedback = await waitForFeedback(page, mark);
+  assert(feedback.type === 'error' && /Copy original/.test(feedback.text) && await value(page, '#plain-input') === 'set by the page', `${feedback.type}: ${feedback.text}`);
+});
+scenario('undo: typing in another field first still restores a contenteditable', async page => {
+  const { before } = await fixField(page, { selector: '#ce-single' });
+  await page.locator('#edited-input').press('End');
+  await page.locator('#edited-input').pressSequentially(' plus');
+  const other = await value(page, '#edited-input');
+  const mark = await toastMark(page);
+  await undoButton(page).click();
+  await waitForFeedback(page, mark);
+  assert(await value(page, '#ce-single') === before, await value(page, '#ce-single'));
+  assert(await value(page, '#edited-input') === other, 'Undo touched another field');
+});
+scenario('undo: after the Review panel applied its result', async page => {
+  await page.evaluate(() => window.__select('#plain-input'));
+  const before = await value(page, '#plain-input');
+  await command(page, 'open_refine');
+  await page.locator('#lbx-inline-review #status').filter({ hasText: /Ready/ }).waitFor({ timeout: FEEDBACK_LIMIT_MS });
+  await page.locator('#lbx-inline-review #done').click();
+  await page.locator('#lbx-inline-review').waitFor({ state: 'detached', timeout: 5000 });
+  assert(await value(page, '#plain-input') !== before, 'Review did not apply');
+  const mark = await toastMark(page);
+  await undoButton(page).click();
+  await waitForFeedback(page, mark);
+  assert(await value(page, '#plain-input') === before, await value(page, '#plain-input'));
+});
+
+// ── Words to keep and the action list ──────────────────────────────────────
+const lastPrompt = () => mock.state.requests.at(-1)?.prompt || '';
+scenario('words to keep are part of the prompt', async page => {
+  await fixField(page, { selector: '#plain-input' });
+  assert(/never correct, translate or replace them: GitHub, LM Studio\./.test(lastPrompt()), lastPrompt());
+}, { settings: { keepWords: 'GitHub\n LM Studio ,GitHub' } });
+scenario('own action runs with its own prompt', async page => {
+  await fixField(page, { selector: '#plain-input', via: 'menu:custom_1' });
+  assert(lastPrompt().startsWith('Rewrite it as a pirate.'), lastPrompt());
+}, { settings: { actions: [{ id: 'custom_1', label: 'Pirate', prompt: 'Rewrite it as a pirate.' }] } });
+scenario('fix shortcut works after "Fix spelling & grammar" was deleted', page => fixField(page, { selector: '#plain-input' }), { settings: { actions: [] } });
+scenario('Review panel lists the own actions', async page => {
+  await page.evaluate(() => window.__select('#plain-input'));
+  await command(page, 'open_refine');
+  const options = await page.locator('#lbx-inline-review #action option').allInnerTexts();
+  assert(options.join('|') === 'Fix spelling & grammar|Pirate', options.join('|'));
+}, { settings: { actions: [{ id: 'custom_1', label: 'Pirate', prompt: 'Rewrite it as a pirate.' }] } });
+
+async function openPrompts() {
+  const popup = await context.newPage();
+  popup.on('dialog', dialog => dialog.accept());
+  await popup.setViewportSize({ width: 400, height: 600 });
+  await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+  await popup.locator('#view-prompts-btn').click();
+  await popup.locator('.action-item').first().waitFor();
+  return popup;
+}
+const stored = async () => (await worker()).evaluate(() => chrome.storage.local.get(['actions', 'customPrompts', 'keepWords']));
+const rows = popup => popup.locator('.action-name').allInnerTexts();
+async function menuTitles() {
+  // Chrome has no API to list menu items: record what the worker creates.
+  return (await worker()).evaluate(async () => {
+    const created = [], original = chrome.contextMenus.create;
+    chrome.contextMenus.create = (item, done) => { created.push(item); return original.call(chrome.contextMenus, item, done); };
+    try { await createContextMenus(); } finally { chrome.contextMenus.create = original; }
+    return created.map(item => `${item.parentId?.startsWith('group:') ? '- ' : ''}${item.title || '---'}`);
+  });
+}
+scenario('popup: add, rename, move, delete and restore actions', async () => {
+  const popup = await openPrompts();
+  try {
+    assert((await rows(popup)).length === 16 && (await stored()).actions === undefined, 'Wrong default list');
+    await popup.locator('#add-prompt-btn').click();
+    await popup.locator('#add-action-name').fill('Q&A 100%');
+    await popup.locator('#add-action-prompt').fill('Turn it into questions.');
+    await popup.locator('#add-action-save').click();
+    await popup.locator('#add-translation-btn').click();
+    await popup.locator('#add-action-name').fill('German');
+    await popup.locator('#add-action-save').click();
+    let names = await rows(popup);
+    assert(names.at(-1) === 'Q&A 100%' && names[names.indexOf('Translate → English (US)') + 1] === 'Translate → German', names.join('|'));
+
+    const custom = popup.locator('.action-item').last();
+    await custom.locator('[data-move="up"]').click();
+    names = await rows(popup);
+    assert(names.at(-2) === 'Q&A 100%', names.join('|'));
+    const fix = popup.locator('.action-item[data-id="fixGrammar"]');
+    await fix.locator('.action-toggle').click();
+    await fix.locator('input').fill('Proofread');
+    await popup.locator('.action-item[data-id="addPolish"] .action-toggle').click();
+    await popup.locator('.action-item[data-id="addPolish"] button', { hasText: 'Delete' }).click();
+    await popup.waitForTimeout(600);
+    const saved = (await stored()).actions;
+    assert(saved[0].id === 'fixGrammar' && saved[0].label === 'Proofread' && !saved.some(a => a.id === 'addPolish'), JSON.stringify(saved.slice(0, 2)));
+
+    const menu = await menuTitles();
+    for (const title of ['Proofread', 'Translate', '- German', '- Polish', 'Q&&A 100%', 'Rewrite → Official email']) assert(menu.includes(title), `${title} is not in ${menu.join('|')}`);
+
+    await popup.locator('#restore-actions-btn').click();
+    await popup.waitForTimeout(600);
+    names = await rows(popup);
+    assert(names[0] === 'Add polish' && names.includes('Fix spelling & grammar') && names.length === 18, names.join('|'));
+  } finally { await popup.close(); }
+});
+scenario('popup: prompts edited in 2.2 are kept', async page => {
+  const popup = await openPrompts();
+  try {
+    await popup.locator('.action-item[data-id="makeShorter"] .action-toggle').click();
+    assert(await popup.locator('#prompt-makeShorter').inputValue() === 'Old custom prompt.', 'Edited prompt is not shown');
+    assert(await popup.locator('#prompt-replyAssist').inputValue() === 'Old reply prompt.', 'Reply Assist prompt is not shown');
+    await popup.locator('#keep-words').fill('Luma');
+    await popup.waitForTimeout(600);
+    const saved = await stored();
+    assert(saved.keepWords === 'Luma' && saved.customPrompts.replyAssist === 'Old reply prompt.' && saved.actions.find(a => a.id === 'makeShorter').prompt === 'Old custom prompt.', JSON.stringify(saved));
+  } finally { await popup.close(); }
+  await fixField(page, { selector: '#plain-input', via: 'menu:makeShorter' });
+  assert(lastPrompt().startsWith('Old custom prompt.'), lastPrompt());
+}, { settings: { customPrompts: { makeShorter: 'Old custom prompt.', replyAssist: 'Old reply prompt.' } } });
+
 // ── Gemini (requests intercepted and served by the mock) ───────────────────
 const GEMINI = { aiProvider: 'gemini', geminiApiKey: 'test-key', geminiModel: 'gemini-3.5-flash-lite' };
 scenario('Gemini: fix applied', page => fixField(page, { selector: '#ce-multi' }), { settings: GEMINI, gemini: true });
@@ -423,7 +602,9 @@ await context.route('https://generativelanguage.googleapis.com/**', async route 
 // ── Runner ─────────────────────────────────────────────────────────────────
 const results = [];
 const only = process.env.ONLY?.toLowerCase();
-for (const { name, run, setup } of scenarios) {
+const [shard, shards] = (process.env.SHARD || '1/1').split('/').map(Number);
+for (const [index, { name, run, setup }] of scenarios.entries()) {
+  if (index % shards !== shard - 1) continue;
   if (only && !name.toLowerCase().includes(only)) continue;
   const extra = { ...setup.settings };
   if (extra.fallbackLmStudioUrl === 'MOCK') extra.fallbackLmStudioUrl = mock.url;

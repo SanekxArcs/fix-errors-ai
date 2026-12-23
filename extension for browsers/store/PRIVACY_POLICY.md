@@ -29,9 +29,12 @@ text anywhere except as described below. We do not have access to the text you p
 — it goes straight from your browser to the AI provider you chose.
 
 **Your API key and settings.** Your Gemini API key, chosen models, LM Studio server
-address, and preferences (e.g. auto-select, include-context, custom prompts) are stored
-only in `chrome.storage.local` on your own device. They are never transmitted to us and
+address, and preferences (e.g. auto-select, words to keep, your action list and its
+prompts) are stored only in `chrome.storage.local` on your own device. They are never transmitted to us and
 are only sent to the AI provider as part of making the request you asked for.
+
+**Words to keep.** If you list names or terms the AI must not change, that list is added to
+the prompt of each request and so is sent to the AI provider you configured.
 
 **Edit history and usage stats.** The extension keeps a local record of your last 500
 text edits (original text, result, action used, response time, token usage) and

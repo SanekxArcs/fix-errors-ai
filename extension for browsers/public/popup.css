@@ -1002,31 +1002,53 @@ a.btn {
   /* Height follows the content, so a manual grip could only clip it. */
   resize: none;
 }
-/* Always-rendered live region; collapses (and cancels the card gap) when empty. */
-.prompt-note:empty {
-  margin-top: calc(var(--space-2) * -1);
+.keep-words {
+  max-height: 160px;
+  resize: none;
 }
-.prompt-note {
-  font-size: var(--text-xs);
-  line-height: var(--leading-snug);
+.action-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--radius) - 4px);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.action-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: inherit;
+}
+.action-chevron {
+  display: inline-flex;
+  flex-shrink: 0;
   color: hsl(var(--muted-foreground));
+  transition: transform 0.15s;
 }
-.prompt-notes {
-  list-style: none;
+.action-toggle[aria-expanded="true"] .action-chevron { transform: rotate(180deg); }
+.action-item { padding-block: var(--space-2); }
+.action-item .btn-icon:disabled { opacity: 0.3; }
+.action-body {
   display: flex;
   flex-direction: column;
-  border: 1px dashed hsl(var(--border));
-  border-radius: calc(var(--radius) + 2px);
+  gap: var(--space-3);
+  padding-bottom: var(--space-1);
 }
-.prompt-notes-item {
+.add-action-buttons {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-3);
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
-.prompt-notes-item + .prompt-notes-item {
-  border-top: 1px dashed hsl(var(--border));
-}
+.add-action-buttons .prompt-reset { margin: 0; }
 
 /* ── Empty state ──────────────────────────────────────────────────────── */
 .empty-state {

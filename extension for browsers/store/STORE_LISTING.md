@@ -53,7 +53,9 @@ Fix Errors AI does not run its own AI service and does not include any AI usage 
 • Google Gemini — use your own free or paid Gemini API key
 • LM Studio — point it at a local LM Studio server running on your own machine for fully private, offline text processing
 
-You can customize the system prompt behind every single action, and choose a fallback provider and model for when your primary model fails or reaches its saved budget. Gemini and LM Studio can fall back to each other, with separate model budgets.
+Build your own action list: add prompts and translations, rename, rewrite, reorder or delete any action. List the names and terms the AI must never change. If you do not like a result, press Undo on the notification to get your original text back.
+
+You can choose a fallback provider and model for when your primary model fails or reaches its saved budget. Gemini and LM Studio can fall back to each other, with separate model budgets.
 
 PRIVACY BY DESIGN
 • Your API key and settings are stored only on your device (chrome.storage.local) — never on our servers, because we don't have any servers.

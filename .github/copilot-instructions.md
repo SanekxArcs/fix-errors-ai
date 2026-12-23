@@ -37,7 +37,7 @@ extension for browsers/
 
 ## Available Actions
 
-All action IDs are strings used in `ACTION_IDS` (background.js) and `ACTION_LABELS` (popup.js):
+The default actions are in `ACTION_LABELS` and `DEFAULT_PROMPTS` (constants.js). The user's own list, once changed, is in `chrome.storage.local.actions`; `actions.js` merges the two and builds the prompts and the context menu. Default IDs:
 
 | Action ID           | Menu Label                         | Behaviour |
 |---------------------|------------------------------------|-----------|

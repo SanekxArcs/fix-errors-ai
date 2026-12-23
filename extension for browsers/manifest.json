@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Fix Errors AI",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "description": "Fix grammar, change tone, translate, or reply to messages on any site using AI — right from the right-click menu.",
   "permissions": [
     "contextMenus",
@@ -60,6 +60,9 @@
         "mac": "Alt+Shift+R"
       },
       "description": "Review before applying (selection optional)"
+    },
+    "undo_last": {
+      "description": "Undo the last change"
     },
     "voice_input": {
       "description": "Voice input (beta): dictate into the clicked text field"

@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/SanekxArcs/fix-errors-ai/stargazers"><img alt="GitHub stars" src="https://shieldcn.dev/github/stars/SanekxArcs/fix-errors-ai.svg?variant=secondary" /></a>
   <a href="https://github.com/SanekxArcs/fix-errors-ai/commits/main"><img alt="Last commit" src="https://shieldcn.dev/github/last-commit/SanekxArcs/fix-errors-ai.svg?variant=secondary" /></a>
-  <img alt="Extension 2.1.0" src="https://shieldcn.dev/badge/extension-2.1.0-16A34A.svg?variant=secondary&logo=googlechrome" />
+  <img alt="Extension 2.3.0" src="https://shieldcn.dev/badge/extension-2.3.0-16A34A.svg?variant=secondary&logo=googlechrome" />
   <img alt="Desktop 1.2.0" src="https://shieldcn.dev/badge/desktop-1.2.0-0078D4.svg?variant=secondary&logo=electron" />
   <img alt="Bring your own AI" src="https://shieldcn.dev/badge/AI-bring%20your%20own-F59E0B.svg?variant=secondary&logo=googlegemini" />
   <img alt="No servers" src="https://shieldcn.dev/badge/servers-none-7C3AED.svg?variant=secondary&logo=shield" />
@@ -43,7 +43,9 @@ They share the same actions, the same prompts and the same "bring your own AI" m
 - **Zero footprint until you ask.** No content script on every page. The extension injects itself into the active tab only when you trigger an action, inside an isolated shadow root.
 - **Budget guard rails.** Optional per-minute and per-day limits on requests and tokens, reserved before each call, so retries and parallel requests cannot blow past your quota.
 - **Fallback provider.** Gemini can fall back to LM Studio, and LM Studio to Gemini or another local model, when the primary fails or hits its budget.
-- **Editable prompts.** Every action's system prompt is yours to change in the Prompts tab.
+- **Your own action list.** Add prompts and translations, rename, rewrite, reorder or delete any action. The menus follow your list.
+- **Words to keep.** Names, brands and terms the AI must leave exactly as you write them.
+- **Undo.** One click on the notification puts your original text back, as long as you have not edited it since.
 - **It shows what was wrong.** After a grammar fix the toast names the corrections, History highlights the changed words, and the Mistakes tab lists what you get wrong most often. All of it is worked out on your device and can be exported as JSON.
 - **Review mode.** `Alt+Shift+R` opens a panel with your text and an editable result before anything is applied.
 
@@ -85,6 +87,7 @@ Select text on any page, then right-click → **AI Text Tools**, or press:
 | `Alt+Shift+A` | Reply Assist with optional conversation context |
 | `Alt+Shift+R` | Review panel: edit the result before applying |
 | `Alt+Shift+Esc` | Cancel the running request; your text stays untouched |
+| not set | Undo the last change (set the keys at `chrome://extensions/shortcuts`) |
 
 ### Windows and Android
 
@@ -172,7 +175,7 @@ The privacy policy must be reachable at a public URL. Enable GitHub Pages for th
 
 ```sh
 cd "extension for browsers"
-npm test            # text replacement logic
+npm test            # text replacement and action list logic
 npm run test:env    # local mock AI server and a page with every editor type
 npm run test:e2e    # builds the extension and drives it with Playwright
 ```

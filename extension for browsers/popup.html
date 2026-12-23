@@ -282,6 +282,11 @@
             </div>
             <hr class="separator" />
             <div class="switch-row">
+              <span class="label">Undo the last change</span>
+              <span id="shortcut-undo-last" class="kbd">Not set</span>
+            </div>
+            <hr class="separator" />
+            <div class="switch-row">
               <span class="label">Voice input (beta), in the clicked field</span>
               <span id="shortcut-voice-input" class="kbd">Not set</span>
             </div>
@@ -401,29 +406,56 @@
 
     <!-- Prompts View -->
     <div id="prompts-view" class="tabs-content" role="tabpanel" aria-labelledby="view-prompts-btn" tabindex="0">
-      <section class="settings-group" aria-labelledby="prompts-title">
+      <section class="settings-group" aria-labelledby="keep-words-title">
         <div class="section-heading">
-          <h2 class="section-title" id="prompts-title">System Prompts</h2>
-          <span class="text-muted">Edit the instruction sent to the AI for each action. Changes save automatically.</span>
+          <h2 class="section-title" id="keep-words-title">Words to keep</h2>
+          <span class="text-muted" id="keep-words-help">Names, brands and terms the AI must leave exactly as you write them. One per line or separated by commas. They are sent to your AI provider with each request.</span>
         </div>
-        <div id="prompts-list" class="list"></div>
+        <textarea id="keep-words" class="textarea keep-words" rows="3" spellcheck="false" aria-labelledby="keep-words-title" aria-describedby="keep-words-help" placeholder="GitHub, LM Studio, Oleksandra"></textarea>
       </section>
 
-      <section class="settings-group" aria-labelledby="prompts-none-title">
+      <section class="settings-group" aria-labelledby="actions-title">
         <div class="section-heading">
-          <h2 class="section-title" id="prompts-none-title">Actions without a prompt</h2>
-          <span class="text-muted">These actions don't use an editable instruction.</span>
+          <h2 class="section-title" id="actions-title">Actions</h2>
+          <span class="text-muted">What the right-click menu and the Review panel offer, in this order. Neighbours named &ldquo;Group &rarr; Name&rdquo; share a submenu.</span>
         </div>
-        <ul id="prompts-none-list" class="prompt-notes"></ul>
+        <div class="button-row">
+          <button type="button" id="add-prompt-btn" class="btn btn-outline btn-sm" aria-expanded="false" aria-controls="add-action-form">Add a prompt</button>
+          <button type="button" id="add-translation-btn" class="btn btn-outline btn-sm" aria-expanded="false" aria-controls="add-action-form">Add a translation</button>
+        </div>
+        <form id="add-action-form" class="prompt-item" hidden>
+          <div class="field">
+            <label class="label" id="add-action-name-label" for="add-action-name">Name</label>
+            <input id="add-action-name" class="input" type="text" maxlength="60" autocomplete="off" required />
+          </div>
+          <div class="field" id="add-action-prompt-field">
+            <label class="label" for="add-action-prompt">Prompt</label>
+            <textarea id="add-action-prompt" class="textarea" rows="4" placeholder="What should the AI do with the text? End with &ldquo;Only return the result.&rdquo;"></textarea>
+            <span class="text-muted">Your text is added after the prompt when the action runs.</span>
+          </div>
+          <div class="add-action-buttons">
+            <button type="button" id="add-action-cancel" class="btn btn-ghost btn-sm">Cancel</button>
+            <button type="submit" id="add-action-save" class="btn btn-primary btn-sm">Add</button>
+          </div>
+        </form>
+        <div id="actions-list" class="list"></div>
+        <div class="form-actions">
+          <span id="actions-status" class="save-status" role="status" tabindex="-1"></span>
+          <button type="button" id="restore-actions-btn" class="btn btn-outline btn-sm" disabled>Restore defaults</button>
+        </div>
       </section>
 
-      <div class="form-actions">
-        <span id="prompts-custom-status" class="save-status" role="status" tabindex="-1">All prompts use defaults</span>
-        <button type="button" id="reset-prompts-btn" class="btn btn-outline btn-sm" disabled>Reset all prompts</button>
-      </div>
+      <section class="settings-group" aria-labelledby="other-prompts-title">
+        <div class="section-heading">
+          <h2 class="section-title" id="other-prompts-title">Other prompts</h2>
+          <span class="text-muted">Used by features with their own shortcut.</span>
+        </div>
+        <div id="other-prompts-list" class="list"></div>
+      </section>
     </div>
 
     <script src="constants.js"></script>
+    <script src="actions.js"></script>
     <script src="model-limits.js"></script>
     <script src="learning.js"></script>
     <script src="voice-look.js"></script>
