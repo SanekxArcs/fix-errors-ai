@@ -32,44 +32,53 @@ English
 breaks are preserved, so bullets use "•")
 
 ```
-Fix Errors AI helps you write better, faster, on any website — without copy-pasting into a separate AI chat window.
+Fix Errors AI fixes, rewrites and translates the text you select on any website, right where you typed it. No copying into a separate chat window and back.
 
-Select text in a text box, chat, email, or comment field, then use the original writing shortcuts or choose an action from the "AI Text Tools" menu to process and replace it directly. For an optional review step, press Alt+Shift+R or choose "Review before applying…" to open an editing panel on the page. Review and edit the result, then choose "Done & copy" to copy and apply it. The review shortcut also opens with no selection so you can type or paste text. Shortcuts can be changed in your browser's extension shortcut settings.
+Select text in an email, chat, comment box or any other editable field. Pick an action from the "AI Text Tools" right-click menu or press a keyboard shortcut. The result replaces your selection in place.
 
 WHAT IT CAN DO
-• Fix spelling & grammar
-• Add polish (more professional, more eloquent)
-• Change tone → Formal, Casual, Empathetic, or add emojis
+• Fix spelling and grammar
+• Add polish: more professional, more eloquent
+• Change tone: formal, casual, empathetic, or with emojis
 • Rewrite as an official business email
-• Make shorter / make longer
-• Translate → Polish, Ukrainian, or English (US)
+• Make shorter or make longer
+• Translate to Polish, Ukrainian or American English, with grammar fixed on the way
 • Format as Markdown or as a Slack message
-• Fix keyboard layout mix-ups (Ukrainian ↔ English) when you typed in the wrong layout
-• Reply Assist — draft a reply that matches the tone of the conversation you're replying to
-• Custom AI Prompt — turn your selected text into a one-off prompt and get the result back in place
+• Fix keyboard-layout mix-ups (Ukrainian ↔ English) when you typed in the wrong layout. This runs on your device and makes no AI request.
 
-BRING YOUR OWN AI
-Fix Errors AI does not run its own AI service and does not include any AI usage costs of its own. Choose the provider you want to use:
-• Google Gemini — use your own free or paid Gemini API key
-• LM Studio — point it at a local LM Studio server running on your own machine for fully private, offline text processing
+REVIEW BEFORE YOU APPLY
+Choose "Review before applying…" or press Alt+Shift+R to open a small editing panel on the page. Pick any action, read and edit the improved version, regenerate it if you like, then press "Done & copy" to copy it and put it back into the field. The panel also opens with nothing selected, so you can type or paste text, and it can send your text to the AI as a one-off prompt.
 
+REPLY ASSIST
+Select your draft reply and press Alt+Shift+A. Paste the message you're answering, or describe the tone you want, and Reply Assist rewrites your draft to fit the conversation without adding ideas you didn't write.
+
+MAKE IT YOURS
 Build your own action list: add prompts and translations, rename, rewrite, reorder or delete any action. List the names and terms the AI must never change. If you do not like a result, press Undo on the notification to get your original text back.
 
-You can choose a fallback provider and model for when your primary model fails or reaches its saved budget. Gemini and LM Studio can fall back to each other, with separate model budgets.
-
-PRIVACY BY DESIGN
-• Your API key and settings are stored only on your device (chrome.storage.local) — never on our servers, because we don't have any servers.
-• Selected text is sent only to the AI provider you configured (Google Gemini or your own local LM Studio) to produce the result.
-• Your edit history (last 500 items), your most frequent mistakes and all-time usage stats are kept locally on your device so you can review, export or clear them any time.
-• We do not collect, sell, or share your data. See our Privacy Policy for details: https://sanekxarcs.github.io/fix-errors-ai/landing-page/privacy.html
-
 KEYBOARD SHORTCUTS
-Fully configurable at chrome://extensions/shortcuts:
-• Fix grammar on selected text
-• Fix grammar on a manual selection only
-• Use selected text as a custom AI prompt
+• Alt+Shift+F: fix spelling and grammar (optionally selects the whole field first)
+• Alt+Shift+G: fix the selected text immediately
+• Alt+Shift+A: Reply Assist
+• Alt+Shift+R: review before applying
+• Alt+Shift+Esc: cancel a running request and leave your text unchanged
+These are suggested defaults. If Chrome or another extension already uses one, it shows as "Not set": assign or change any of them at chrome://extensions/shortcuts.
 
-Questions or feedback: oleksandr.dzisiak@gmail.com
+BRING YOUR OWN AI
+Fix Errors AI has no AI service or server of its own. Choose the provider:
+• Google Gemini with your own API key. Google's terms, quotas and any charges apply.
+• LM Studio running on your own computer (localhost), so your text never leaves your machine.
+Set an optional fallback provider for when the main model fails, set personal request and token budgets per model, and edit the instruction behind every action in the Prompts tab. If a model is busy or times out, a retry picker lets you try another model without selecting the text again.
+
+HISTORY ON YOUR DEVICE
+The History tab keeps your last 500 edits and all-time totals (edits, time, tokens) so you can review or copy a past result. Clear it at any time.
+
+PRIVACY
+• Your API key, settings, prompts and history are stored only in this browser (chrome.storage.local).
+• The text you select, any context you type into Reply Assist and your list of words to keep are sent only to the provider you chose, only when you run an action.
+• The extension runs on a page only after you use it there. It does not read pages in the background, and there are no analytics, ads or tracking.
+Privacy policy: https://sanekxarcs.github.io/fix-errors-ai/landing-page/privacy.html
+
+Some sites block programmatic editing. When a result can't be written back, Fix Errors AI keeps your original text and offers a "Copy result" button instead.
 ```
 
 **Single purpose description** (required in the "Privacy practices" tab —
@@ -97,10 +106,10 @@ editable result, (2) the "AI Text Tools" menu, (3) the popup's History tab, and
 
 ## Before you submit
 
-- [ ] Enable GitHub Pages for `SanekxArcs/fix-errors-ai` (Settings → Pages → deploy from
+- [x] Enable GitHub Pages for `SanekxArcs/fix-errors-ai` (Settings → Pages → deploy from
       `main`, root) so `landing-page/privacy.html` is publicly reachable, then confirm
       `https://sanekxarcs.github.io/fix-errors-ai/landing-page/privacy.html` loads
-- [ ] Paste that URL into the dashboard's "Privacy policy" field
+- [x] Paste that URL into the dashboard's "Privacy policy" field
 - [ ] Capture and upload screenshots
 - [ ] Fill in the "Privacy practices" tab using `PERMISSIONS_JUSTIFICATION.md`
 - [ ] Build the upload package: `bash zip-extension.sh` → `fix-errors-ai-v<version>.zip`

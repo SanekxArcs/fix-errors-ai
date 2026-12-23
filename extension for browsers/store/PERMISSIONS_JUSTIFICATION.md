@@ -28,7 +28,7 @@ Used to add the "AI Text Tools" submenu to the browser's right-click menu. The m
 
 This submenu is the extension's primary interface. Each item is one text action the user can apply to their selection: fix spelling and grammar, add polish, change tone, rewrite as an official email, make shorter or longer, translate, format as Markdown or Slack, fix a keyboard-layout mix-up, draft a reply, or run a custom prompt. Without this permission the user would have no way to choose which action to apply.
 
-The menu is built once, on install. Its contents are static and do not depend on which site the user is visiting, and creating it does not give the extension any access to page content.
+The menu is built from the action list in the extension's settings and is rebuilt only when the user changes that list. It does not depend on which site the user is visiting, and creating it does not give the extension any access to page content.
 ```
 
 ## `storage`
@@ -36,13 +36,13 @@ The menu is built once, on install. Its contents are static and do not depend on
 ```
 Used with chrome.storage.local to save the following on the user's own device only:
 
-1. The AI provider settings the user enters: their Google Gemini API key, chosen model and fallback model, and their LM Studio server address and model name.
-2. The user's preferences: auto-select-all and include-context toggles.
-3. The user's custom prompt templates. Every action's system prompt is editable in the popup's Prompts tab, and the edited version is stored here.
-4. A local record of the user's last 500 text edits, plus all-time usage totals, shown in the popup's History tab so the user can review what they changed and see their usage. The user can clear this at any time with the "Clear History" button.
-5. A list of the corrections made most often to the user's writing (for example "teh → the", with a count and a short example), worked out on the device by comparing each original text with its fixed version. It is shown in the popup's Mistakes tab and can be cleared with the "Reset mistakes" button.
+1. AI provider settings: the user's Google Gemini API key, chosen models, and LM Studio server address and model name.
+2. Preferences, such as the auto-select-all and include-context toggles.
+3. The user's action list with its prompts, and the list of words the AI must not change, both edited in the Prompts tab.
+4. The last 500 text edits and all-time usage totals, shown in the History tab. The user can clear them at any time.
+5. The user's most frequent corrections (for example "teh → the"), worked out on the device and shown in the Mistakes tab. The user can reset them.
 
-None of this is transmitted to the developer; the project has no backend server. The API key is sent only to Google's Gemini API, to authenticate the user's own request.
+None of this is transmitted to the developer; the project has no backend server. The API key is sent only to Google's Gemini API, to authenticate the user's own request. Prompts and the word list are sent only to the AI provider the user chose, as part of a request the user starts.
 ```
 
 ## `activeTab`
