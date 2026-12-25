@@ -362,6 +362,61 @@ scenario('Review panel: AI never answers shows an error quickly', async page => 
   assert(/respond|time/i.test(await status.innerText()), await status.innerText());
   return { ms: Date.now() - started };
 }, { mode: 'hang' });
+const LONG_URL = `https://example.com/${'generate_content_free_tier_requests'.repeat(4)}`;
+scenario('long error: stays inside the toast and can be dismissed', async page => {
+  const mark = await toastMark(page);
+  await page.evaluate(() => window.__select('#plain-input'));
+  await command(page, 'fix_selected');
+  await waitForFeedback(page, mark, { type: 'success' });
+  await (await worker()).evaluate(async ({ url, message }) => {
+    const [tab] = await chrome.tabs.query({ url: `${url}/*` });
+    await chrome.tabs.sendMessage(tab.id, { action: 'showToast', type: 'error', message }, { frameId: 0 });
+  }, { url: mock.url, message: `Error: quota exceeded, see ${LONG_URL} for the current limits.` });
+  const overflow = await page.evaluate(() => {
+    const [, text, button] = document.querySelector('#lbx-ai-toast').children;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    return Math.max(...[...range.getClientRects()].map(r => r.right)) - button.getBoundingClientRect().left;
+  });
+  assert(overflow <= 0, `The text runs ${overflow}px under the button`);
+  await page.waitForTimeout(4500);
+  await page.locator('#lbx-ai-toast button[title="Dismiss notification"]').click({ timeout: 1000 });
+  assert(await page.locator('#lbx-ai-toast').count() === 0, 'The toast is still there');
+});
+scenario('Review panel: error and buttons are visible in a short window', async page => {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 1000, height: 400 });
+  try {
+    await page.evaluate(() => window.__select('#plain-input'));
+    await command(page, 'open_refine');
+    await page.locator('#lbx-inline-review #status.error').waitFor({ timeout: FEEDBACK_LIMIT_MS });
+    const hidden = await page.evaluate(() => {
+      const root = document.querySelector('#lbx-inline-review').shadowRoot;
+      return ['close', 'cancel', 'rewrite', 'done', 'status'].filter(id => {
+        const box = root.getElementById(id).getBoundingClientRect();
+        const hit = y => root.elementFromPoint(box.left + box.width / 2, y)?.closest(`#${id}`);
+        return !hit(box.top + 2) || !hit(box.bottom - 2);
+      });
+    });
+    assert(!hidden.length, `Not visible: ${hidden.join(', ')}`);
+  } finally { await page.setViewportSize(size); }
+}, { mode: 'error500' });
+scenario('retry picker takes the focus and its close button gives it back', async page => {
+  await page.evaluate(() => window.__select('#plain-input'));
+  const mark = await toastMark(page);
+  await command(page, 'fix_selected');
+  await waitForFeedback(page, mark);
+  // Enter held down: opening the picker must not also choose the first model.
+  await page.locator('#lbx-ai-toast button', { hasText: 'Choose model' }).focus();
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  const picker = page.getByRole('dialog', { name: 'Retry with model' });
+  assert(await picker.evaluate(el => el.lastElementChild.firstElementChild === document.activeElement), 'The first model is not focused');
+  await picker.getByRole('button', { name: 'Close model picker' }).click();
+  assert(await picker.count() === 0, 'The picker is still open');
+  assert(await page.evaluate(() => document.activeElement.id) === 'plain-input', 'The focus did not return to the field');
+}, { mode: 'overloaded' });
 scenario('two tabs: cancelling one does not cancel the other', async (page) => {
   const other = await openTestPage();
   try {

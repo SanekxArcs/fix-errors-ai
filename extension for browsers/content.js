@@ -57,6 +57,9 @@ if (!window.lbxFixErrorsInjected) {
       }
       if (sendResponse) sendResponse({ status: "done" });
     } else if (request.action === "getSelection") {
+      // A new request makes an open retry picker useless; closing it also puts the
+      // focus back in the field, which is where the selection is read from.
+      document.getElementById("lbx-model-picker-panel")?._dismiss();
       const activeElement = deepActiveElement();
       if (document.getElementById("lbx-inline-review")?.contains(document.activeElement) && savedSelectionInfo) {
         sendResponse({ text: savedSelectionInfo.text, hadEditableTarget: savedSelectionInfo.type !== "selection" });
@@ -257,6 +260,7 @@ if (!window.lbxFixErrorsInjected) {
     mutedHover: "#273345",
     mutedFg: "#97a1af",
     border: "#303b4a",
+    input: "#5e6e82",        // outlines of form fields: 3:1 against bg and field (popup --input)
     primary: "#b3c8ff",
     primaryHover: "#a4b7ea",
     primaryFg: "#172136",
@@ -346,6 +350,30 @@ if (!window.lbxFixErrorsInjected) {
     return (header || panel).getBoundingClientRect().bottom;
   }
 
+  // Buttons beside a long message squeeze it into a narrow column. Past three lines
+  // they move to a row below it; only the dismiss button stays in the top corner.
+  // Measured rather than left to flex-wrap, so short toasts keep their single row.
+  function fitToast(toast) {
+    const [icon, text, ...rest] = toast.children;
+    if (!text) return;
+    const dismiss = toast.querySelector("[data-lbx-dismiss]");
+    const layout = tall => {
+      toast.style.flexWrap = tall ? "wrap" : "nowrap";
+      toast.style.alignItems = tall ? "flex-start" : "center";
+      toast.style.justifyContent = tall ? "flex-end" : "flex-start";
+      // Everything in the first row except the text: icon, dismiss button, gaps.
+      text.style.flexBasis = tall ? `calc(100% - ${dismiss ? 70 : 28}px)` : "0%";
+      icon.style.marginTop = tall ? "2px" : "0";
+      for (const el of rest) el.style.order = tall && el !== dismiss ? "1" : "0";
+      if (dismiss) dismiss.style.marginTop = tall ? "-5px" : "0";
+    };
+    text.style.pointerEvents = "none";
+    layout(false);
+    if (text.scrollHeight > 3.5 * 13 * UI.leading.snug) layout(true);
+    // The toast lets clicks through, but text that is cut off must take the wheel.
+    if (text.scrollHeight > text.clientHeight + 1) text.style.pointerEvents = "auto";
+  }
+
   function restackFloatingUI() {
     const toast = document.getElementById("lbx-ai-toast");
     const picker = document.getElementById("lbx-model-picker-panel");
@@ -357,6 +385,7 @@ if (!window.lbxFixErrorsInjected) {
       el.style.right = "20px";
       el.style.maxWidth = el === toast ? "min(360px, calc(100% - 40px))" : "";
     }
+    if (toast) fitToast(toast);
     const panels = openPanels();
     if (!panels.length) {
       if (toast) toast.style.bottom = "20px";
@@ -392,6 +421,7 @@ if (!window.lbxFixErrorsInjected) {
         el.style.right = "auto";
         el.style.left = "20px";
         el.style.maxWidth = `${Math.floor(Math.min(360, freeLeft))}px`;
+        if (el === toast) fitToast(toast);
         el.style.bottom = `${bottom}px`;
         bottom += el.offsetHeight + STACK_GAP;
       }
@@ -555,6 +585,8 @@ if (!window.lbxFixErrorsInjected) {
   function showToast(message, type = "info", options = {}) {
     ensureKeyframes();
     aiInProgress = type === "working";
+    // The background drops the pending retry when a request starts.
+    if (aiInProgress) document.getElementById("lbx-model-picker-panel")?._dismiss();
 
     const toastId = "lbx-ai-toast";
     let toast = document.getElementById(toastId);
@@ -626,7 +658,8 @@ if (!window.lbxFixErrorsInjected) {
 
     const textSpan = document.createElement("span");
     textSpan.innerText = message;
-    textSpan.style.cssText = `flex:1;min-width:0;${TEXT_RESET}`;
+    // URLs and metric names have no break points; on short windows the text scrolls.
+    textSpan.style.cssText = `flex:1;min-width:0;max-height:max(56px, calc(100vh - 112px));overflow-y:auto;scrollbar-width:thin;color-scheme:dark;overflow-wrap:anywhere;line-height:${UI.leading.snug};${TEXT_RESET}`;
     toast.appendChild(textSpan);
 
     if (type === "working") {
@@ -708,7 +741,11 @@ if (!window.lbxFixErrorsInjected) {
       toast.appendChild(retryBtn);
     }
 
-    if (options.onRetry || options.copyText) {
+    // Errors explain what to do next, so they stay long enough to be read.
+    const timedError = type === "error" && !options.onRetry && !options.copyText && !options.durationMs;
+    const readingMs = Math.min(20000, Math.max(6000, 2000 + 60 * String(message).length));
+
+    if (options.onRetry || options.copyText || timedError) {
       // Result warnings remain available until copied or dismissed.
       const closeBtn = makeButton("", {
         variant: "ghost",
@@ -716,6 +753,7 @@ if (!window.lbxFixErrorsInjected) {
         icon: ICON.x,
         title: "Dismiss notification"
       });
+      closeBtn.dataset.lbxDismiss = "";
       closeBtn.style.marginLeft = "2px";
       closeBtn.onclick = () => hideToast(toast);
       toast.appendChild(closeBtn);
@@ -726,7 +764,7 @@ if (!window.lbxFixErrorsInjected) {
     if (type !== "working") toast._workingSince = null;
     // Retry notices allow more time, but always expire.
     if (type !== "working" && !options.copyText) {
-      toast._hideTimer = setTimeout(() => hideToast(toast), options.onRetry ? 15000 : options.durationMs || 4000);
+      toast._hideTimer = setTimeout(() => hideToast(toast), options.onRetry ? 15000 : options.durationMs || (timedError ? readingMs : 4000));
     } else if (type === "working") {
       // Safety net: if the background worker dies mid-request no final toast
       // ever arrives. Say so instead of spinning forever or vanishing silently.
@@ -751,11 +789,15 @@ if (!window.lbxFixErrorsInjected) {
   function showModelPickerPanel(models) {
     const existing = document.getElementById("lbx-model-picker-panel");
     if (existing) existing._dismiss();
+    const previousFocus = focusedElement();
 
     ensureKeyframes();
     const panel = document.createElement("div");
     panel.id = "lbx-model-picker-panel";
     panel.setAttribute("data-lbx-ui", "");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "false");
+    panel.setAttribute("aria-labelledby", "lbx-model-picker-title");
     panel.style.cssText = `
       position: fixed;
       bottom: 76px;
@@ -776,10 +818,21 @@ if (!window.lbxFixErrorsInjected) {
     `;
 
     const header = document.createElement("div");
-    header.textContent = "Retry with model";
     header.style.cssText = `
-      padding: 10px 14px 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 6px 6px 14px;
       border-bottom: 1px solid ${UI.border};
+      ${TEXT_RESET}
+    `;
+
+    const titleEl = document.createElement("div");
+    titleEl.id = "lbx-model-picker-title";
+    titleEl.textContent = "Retry with model";
+    titleEl.style.cssText = `
+      flex: 1;
+      min-width: 0;
       font-family: ${UI.font};
       font-size: ${UI.text.xs};
       font-weight: ${UI.weight.medium};
@@ -787,9 +840,12 @@ if (!window.lbxFixErrorsInjected) {
       ${TEXT_RESET}
       color: ${UI.mutedFg};
     `;
+    const closeBtn = makeButton("", { variant: "ghost", size: "icon", icon: ICON.x, title: "Close", ariaLabel: "Close model picker" });
+    header.appendChild(titleEl);
+    header.appendChild(closeBtn);
 
     const list = document.createElement("div");
-    list.style.cssText = `padding:4px;max-height:260px;overflow-y:auto;${TEXT_RESET}`;
+    list.style.cssText = `padding:4px;max-height:min(260px, max(80px, calc(100vh - 140px)));overflow-y:auto;scrollbar-width:thin;color-scheme:dark;${TEXT_RESET}`;
 
     models.forEach(m => {
       const btn = document.createElement("button");
@@ -812,6 +868,7 @@ if (!window.lbxFixErrorsInjected) {
         line-height: ${UI.leading.snug};
         ${TEXT_RESET}
         white-space: normal;
+        overflow-wrap: anywhere;
         cursor: pointer;
         transition: background-color .12s;
       `;
@@ -830,17 +887,47 @@ if (!window.lbxFixErrorsInjected) {
     restackFloatingUI();
 
     const closeOnOutside = event => { if (!panel.contains(event.target)) panel._dismiss(); };
-    const closeOnEscape = event => { if (event.key === "Escape") panel._dismiss(); };
-    let attachTimer, expiryTimer;
+    const closeOnEscape = event => {
+      if (event.key !== "Escape") return;
+      // Escape pressed in the picker must not also close a dialog of the page.
+      if (panel.contains(document.activeElement)) { event.preventDefault(); event.stopPropagation(); }
+      panel._dismiss();
+    };
+    // The background keeps the retry for 15 s after each "retryPickerOpened". Renew it
+    // while the picker is in use, and close a picker whose retry has run out: unused
+    // for that long, or not renewed because the browser paused the tab's timers.
+    const retryWindowMs = 14000;
+    // A picker left open and forgotten still ends two minutes after the last input.
+    let usedAt = Date.now(), renewedAt = usedAt, inputAt = usedAt;
+    const keepAlive = setInterval(() => {
+      const now = Date.now();
+      if (now - inputAt < 120000 && (panel.matches(":hover") || panel.contains(document.activeElement))) usedAt = now;
+      if (now - usedAt >= retryWindowMs || now - renewedAt >= retryWindowMs) { panel._dismiss(); return; }
+      if (now - renewedAt < 8000) return;
+      chrome.runtime.sendMessage({ action: "retryPickerOpened" }).catch(() => {});
+      renewedAt = now;
+    }, 1000);
     panel._dismiss = () => {
-      clearTimeout(attachTimer); clearTimeout(expiryTimer);
+      clearTimeout(attachTimer); clearInterval(keepAlive);
       document.removeEventListener("click", closeOnOutside, true);
       document.removeEventListener("keydown", closeOnEscape, true);
+      // After a click elsewhere the focus is already where the user wants it.
+      const hadFocus = panel.contains(document.activeElement);
       panel.remove();
+      if (hadFocus) returnFocus(previousFocus, panel);
     };
-    attachTimer = setTimeout(() => document.addEventListener("click", closeOnOutside, true), 100);
+    const attachTimer = setTimeout(() => document.addEventListener("click", closeOnOutside, true), 100);
     document.addEventListener("keydown", closeOnEscape, true);
-    expiryTimer = setTimeout(panel._dismiss, 15000);
+    panel.addEventListener("pointermove", () => { inputAt = Date.now(); });
+    panel.addEventListener("keydown", event => {
+      inputAt = Date.now();
+      // Enter still held from opening the picker must not choose the first model.
+      if (event.repeat && event.key === "Enter") { event.preventDefault(); return; }
+      trapTabKey(event, panel, document);
+    });
+    closeBtn.onclick = panel._dismiss;
+    // The selection was saved with the request, so moving the focus is safe.
+    list.querySelector("button")?.focus({ preventScroll: true });
   }
 
   // Non-blocking bottom-right panel — page stays interactive while open.
@@ -877,8 +964,10 @@ if (!window.lbxFixErrorsInjected) {
       text-align: left;
       box-shadow: ${UI.shadow};
       z-index: 2147483647;
-      overflow: hidden;
-      display: block !important;
+      max-height: calc(100vh - 40px);
+      overflow: auto;
+      display: flex !important;
+      flex-direction: column;
       margin: 0 !important;
       transform: none !important;
       pointer-events: auto !important;
@@ -888,10 +977,11 @@ if (!window.lbxFixErrorsInjected) {
     const header = document.createElement("div");
     header.style.cssText = `
       display: flex;
+      flex-shrink: 0;
       align-items: flex-start;
       justify-content: space-between;
       gap: 8px;
-      padding: 14px 12px 0 16px;
+      padding: 14px 12px 10px 16px;
       ${TEXT_RESET}
     `;
 
@@ -916,9 +1006,10 @@ if (!window.lbxFixErrorsInjected) {
     header.appendChild(titleWrap);
     header.appendChild(closeBtn);
 
-    // Body
+    // Body: scrolls on its own, so the header and the buttons stay visible. Below its
+    // minimum height the whole panel scrolls instead.
     const body = document.createElement("div");
-    body.style.cssText = `padding:14px 16px 16px;${TEXT_RESET}`;
+    body.style.cssText = `box-sizing:border-box;flex:1 1 auto;min-height:96px;overflow-y:auto;scroll-padding:8px 0;scrollbar-width:thin;color-scheme:dark;padding:4px 16px 16px;${TEXT_RESET}`;
 
     const preview = document.createElement("div");
     const previewText = selectedText.length > 90 ? selectedText.slice(0, 90) + "…" : selectedText;
@@ -948,7 +1039,7 @@ if (!window.lbxFixErrorsInjected) {
       min-height: 72px;
       margin: 0;
       padding: 8px 10px;
-      border: 1px solid ${UI.border};
+      border: 1px solid ${UI.input};
       border-radius: ${UI.radius.md};
       background: ${UI.field};
       color: ${UI.fg};
@@ -967,7 +1058,7 @@ if (!window.lbxFixErrorsInjected) {
       textarea.style.borderColor = UI.ring;
     });
     textarea.addEventListener("blur", () => {
-      textarea.style.borderColor = UI.border;
+      textarea.style.borderColor = UI.input;
     });
 
     body.appendChild(makeLabel("Refining"));
@@ -979,6 +1070,7 @@ if (!window.lbxFixErrorsInjected) {
     const footer = document.createElement("div");
     footer.style.cssText = `
       display: flex;
+      flex-shrink: 0;
       gap: 8px;
       align-items: center;
       padding: 12px 16px;
@@ -1349,30 +1441,31 @@ if (!window.lbxFixErrorsInjected) {
       <style>
         :host{color-scheme:dark}
         *,*::before,*::after{box-sizing:border-box}
-        .panel{width:min(340px,calc(100vw - 40px));max-width:100%;max-height:calc(100vh - 40px);overflow:auto;border:1px solid ${UI.border};border-radius:${UI.radius.lg};background:${UI.bg};color:${UI.fg};font:${UI.weight.regular} ${UI.text.sm}/${UI.leading.normal} ${UI.font};letter-spacing:normal;text-align:left;box-shadow:${UI.shadow}}
-        .top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:14px 12px 0 16px}
+        .panel{width:min(340px,calc(100vw - 40px));max-width:100%;max-height:calc(100vh - 40px);display:flex;flex-direction:column;overflow:auto;border:1px solid ${UI.border};border-radius:${UI.radius.lg};background:${UI.bg};color:${UI.fg};font:${UI.weight.regular} ${UI.text.sm}/${UI.leading.normal} ${UI.font};letter-spacing:normal;text-align:left;box-shadow:${UI.shadow}}
+        .top{display:flex;flex-shrink:0;align-items:flex-start;justify-content:space-between;gap:8px;padding:14px 12px 10px 16px}
         .heading{min-width:0;flex:1;padding-top:2px}.heading strong{display:block;font-size:${UI.text.base};font-weight:${UI.weight.semibold};line-height:${UI.leading.tight};color:${UI.fg}}
         .heading p{margin:4px 0 0;font-size:${UI.text.sm};line-height:${UI.leading.snug};color:${UI.mutedFg}}
         button,select,textarea{font:inherit;margin:0}button{cursor:pointer}button:disabled{opacity:${UI.disabledOpacity};cursor:default}
         svg{display:block;position:static;width:14px;height:14px;flex:0 0 14px}
         .close{display:inline-flex;align-items:center;justify-content:center;flex:0 0 28px;width:28px;height:28px;padding:0;border:1px solid transparent;border-radius:${UI.radius.sm};background:transparent;color:${UI.mutedFg};font-size:${UI.text.sm};line-height:${UI.leading.tight}}
         .close:hover{background:${UI.muted};color:${UI.fg}}
-        .body{padding:14px 16px 16px}
+        /* Scrolls on its own, so the header and the buttons stay visible. Below its minimum height the whole panel scrolls instead. */
+        .body{flex:1 1 auto;min-height:96px;overflow-y:auto;scroll-padding:8px 0;scrollbar-width:thin;padding:4px 16px 16px}
         .field{display:flex;flex-direction:column;gap:6px;margin-bottom:16px}
         .fieldhead{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:20px}
         .lab{display:flex;align-items:center;gap:8px;min-width:0}
         label{font-size:${UI.text.sm};font-weight:${UI.weight.medium};line-height:${UI.leading.tight};color:${UI.fg}}
         .count{font-size:${UI.text.xs};line-height:${UI.leading.tight};color:${UI.mutedFg};font-variant-numeric:tabular-nums;white-space:nowrap}
-        select{width:100%;height:34px;border:1px solid ${UI.border};border-radius:${UI.radius.md};background:${UI.field};color:${UI.fg};padding:0 8px;font:${UI.weight.regular} ${UI.text.base}/${UI.leading.normal} ${UI.font}}
+        select{width:100%;height:34px;border:1px solid ${UI.input};border-radius:${UI.radius.md};background:${UI.field};color:${UI.fg};padding:0 8px;font:${UI.weight.regular} ${UI.text.base}/${UI.leading.normal} ${UI.font}}
         :focus{outline:none}:focus-visible{outline:2px solid ${UI.ring};outline-offset:2px}
         select:focus-visible,textarea:focus-visible{border-color:${UI.ring}}
-        .text{display:block;width:100%;min-height:72px;max-height:160px;resize:vertical;border:1px solid ${UI.border};border-radius:${UI.radius.md};background:${UI.field};color:${UI.fg};padding:8px 10px;font:${UI.weight.regular} ${UI.text.base}/${UI.leading.normal} ${UI.font};transition:border-color .15s}
+        .text{display:block;width:100%;min-height:72px;max-height:160px;resize:vertical;border:1px solid ${UI.input};border-radius:${UI.radius.md};background:${UI.field};color:${UI.fg};padding:8px 10px;font:${UI.weight.regular} ${UI.text.base}/${UI.leading.normal} ${UI.font};transition:border-color .15s}
         .text:disabled{color:${UI.mutedFg}}.text::placeholder{color:${UI.mutedFg}}.result{min-height:88px}
         .badge{display:inline-flex;align-items:center;padding:1px 8px;border:1px solid ${UI.border};border-radius:${UI.radius.pill};color:${UI.mutedFg};font-size:${UI.text.xs};font-weight:${UI.weight.medium};line-height:${UI.leading.tight};white-space:nowrap}
         .badge[data-state="success"]{color:${UI.success};border-color:${UI.successBorder}}
         .badge[data-state="destructive"]{color:${UI.destructive};border-color:${UI.destructiveBorder}}
         .status{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-height:${2 * UI.leading.snug}em;color:${UI.mutedFg};font-size:${UI.text.sm};line-height:${UI.leading.snug};overflow-wrap:anywhere}.status.error{display:block;-webkit-line-clamp:none;overflow:visible;color:${UI.destructive}}.status.good{color:${UI.success}}
-        .footer{padding:12px 16px 14px;border-top:1px solid ${UI.border}}
+        .footer{flex-shrink:0;padding:12px 16px 14px;border-top:1px solid ${UI.border}}
         .actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
         .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;border-radius:${UI.radius.md};padding:0 12px;border:1px solid transparent;background:transparent;color:${UI.fg};font-size:${UI.text.sm};font-weight:${UI.weight.medium};line-height:${UI.leading.tight};white-space:nowrap;transition:background-color .15s,color .15s}
         .btn:hover:not(:disabled){background:${UI.muted}}
@@ -1423,9 +1516,14 @@ if (!window.lbxFixErrorsInjected) {
       // Normal states are clamped to two reserved lines (no height change); errors wrap in full.
       $("status").title = message;
       $("status").className = `status ${type}`;
+      if (type === "error") {
+        // On short windows the end of the body is out of view.
+        const body = shadow.querySelector(".body");
+        body.scrollTop += $("status").getBoundingClientRect().top - body.getBoundingClientRect().top - 8;
+      }
     }
     async function run() {
-      if (!source.value.trim()) { status("Add or paste some text above to begin.", "error"); source.focus(); return; }
+      if (!source.value.trim()) { source.focus(); status("Add or paste some text above to begin.", "error"); return; }
       processing = true; lastResult = null; source.disabled = true;
       counts();
       $("rewrite").disabled = true; actionSelect.disabled = true;
