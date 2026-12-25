@@ -214,19 +214,24 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
         return new TextRun(result.Text, result.Tokens, watch.ElapsedMilliseconds);
     }
 
+    /// <summary>Adds an edit to the history. A failure here (a full disk) must not turn an applied edit into an error.</summary>
     public void Record(string original, string fixedText, string action, TextRun run, bool? applied, string? applyError = null)
     {
-        store.AddHistoryEntry(new HistoryEntry
+        try
         {
-            Timestamp = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
-            Original = original,
-            Fixed = fixedText,
-            Action = action,
-            Applied = applied,
-            ApplyError = applyError,
-            Tokens = run.Tokens,
-            ResponseTimeMs = run.ResponseTimeMs
-        });
+            store.AddHistoryEntry(new HistoryEntry
+            {
+                Timestamp = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+                Original = original,
+                Fixed = fixedText,
+                Action = action,
+                Applied = applied,
+                ApplyError = applyError,
+                Tokens = run.Tokens,
+                ResponseTimeMs = run.ResponseTimeMs
+            });
+        }
+        catch (Exception error) { App.Log(error); }
     }
 
     // ── Running an action on the selection ──────────────────────────────────
