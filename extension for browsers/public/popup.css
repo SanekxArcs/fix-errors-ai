@@ -25,7 +25,8 @@
   --destructive-text: 0 75% 75%;
   --success: 145 45% 63%;
   --border: 214 21% 24%;
-  --input: 214 21% 24%;
+  /* Lighter than --border: control outlines need 3:1 against --card and --background. */
+  --input: 214 16% 44%;
   --ring: 223 74% 71%;
   --ring-width: 2px;
   --ring-offset: 2px;
@@ -308,6 +309,13 @@ body {
 
 /* The long budget fine print only matters while custom budgets are on. */
 #limits-custom-fields[hidden] ~ .limits-note { display: none; }
+
+#limits-usage [data-tone="warning"] {
+  display: block;
+  margin-bottom: var(--space-1);
+  font-weight: var(--weight-medium);
+  color: hsl(var(--destructive-text));
+}
 .limits-note { font-size: var(--text-xs); }
 
 /* ── Field / Label ────────────────────────────────────────────────────── */
@@ -658,7 +666,7 @@ a.btn {
 .alert-main {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-2);
   min-width: 0;
 }
 .alert-title {

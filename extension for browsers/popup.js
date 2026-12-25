@@ -210,11 +210,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     limitsError.hidden = true;
     const usage = currentModelUsage(modelUsage[key]);
     const tokensMinute = usage.entries.reduce((sum, entry) => sum + entry.tokens, 0);
-    document.getElementById("limits-usage").textContent =
-      `${!limitsEnabled.checked ? "Custom budgets off — no setup required." : profile ? "Budget saved." : "Budget not configured — requests are blocked while enabled."} ` +
-      `This minute: ${usage.entries.length} requests · ${tokensMinute.toLocaleString()} input tokens. ` +
+    let budgetState = !limitsEnabled.checked ? "Custom budgets off — no setup required." : "Budget saved.";
+    if (limitsEnabled.checked && !profile) {
+      budgetState = document.createElement("span");
+      budgetState.dataset.tone = "warning";
+      budgetState.textContent = "Budget not configured — requests are blocked while enabled.";
+    }
+    document.getElementById("limits-usage").replaceChildren(budgetState,
+      ` This minute: ${usage.entries.length} requests · ${tokensMinute.toLocaleString()} input tokens. ` +
       `Today: ${usage.requestsDay} requests · ${usage.tokensDay.toLocaleString()} input tokens.` +
-      (usage.cooldownUntil > Date.now() ? ` Cooling down for ${Math.ceil((usage.cooldownUntil - Date.now()) / 1000)} seconds.` : "");
+      (usage.cooldownUntil > Date.now() ? ` Cooling down for ${Math.ceil((usage.cooldownUntil - Date.now()) / 1000)} seconds.` : ""));
     void loadAutomaticTokenLimits(key, loadId);
   }
 
@@ -983,7 +988,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
       await chrome.storage.local.set({ lifetimeStats });
       await chrome.storage.local.remove("history");
-      renderHistory();
+      await renderHistory();
+      // The button is disabled now that the list is empty; keep keyboard focus nearby.
+      historyBtn.focus();
     }
   });
 
@@ -1000,9 +1007,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("shortcut-open-refine").textContent = reviewCmd?.shortcut || "Not set";
     document.getElementById("shortcut-undo-last").textContent = commands.find(c => c.name === "undo_last")?.shortcut || "Not set";
     document.getElementById("shortcut-autoselect-label").textContent = fixCmd?.shortcut || "Not set";
-    const voiceShortcut = commands.find(c => c.name === "voice_input")?.shortcut || "Not set";
-    document.getElementById("shortcut-voice-input").textContent = voiceShortcut;
-    document.getElementById("shortcut-voice-label").textContent = voiceShortcut;
+    const voiceShortcut = commands.find(c => c.name === "voice_input")?.shortcut;
+    document.getElementById("shortcut-voice-input").textContent = voiceShortcut || "Not set";
+    document.getElementById("shortcut-voice-label").textContent = voiceShortcut || "Not set";
+    document.getElementById("voice-hint-bound").hidden = !voiceShortcut;
+    document.getElementById("voice-hint-unbound").hidden = Boolean(voiceShortcut);
   }
 
   function formatDuration(totalMs) {
@@ -1043,6 +1052,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     historyShown = 0;
     document.getElementById("history-list-note").textContent =
       `Your last ${HISTORY_LIMIT} edits are kept, with the changes highlighted.`;
+    clearHistoryBtn.disabled = history.length === 0;
 
     if (history.length === 0) {
       historyMoreBtn.hidden = true;

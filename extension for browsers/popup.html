@@ -179,7 +179,7 @@
                 <input type="checkbox" id="voiceAiCleanup" class="switch" />
               </div>
             </div>
-            <p class="text-muted">No mic button on a field? Click into it and press <span id="shortcut-voice-label" class="kbd">Not set</span> to start and finish dictation. Set the shortcut in <code>chrome://extensions/shortcuts</code>.</p>
+            <p class="text-muted">No mic button on a field? <span id="voice-hint-bound" hidden>Click into it and press <span id="shortcut-voice-label" class="kbd">Not set</span> to start and finish dictation. Set the shortcut in <code>chrome://extensions/shortcuts</code>.</span><span id="voice-hint-unbound">Set a voice shortcut in <code>chrome://extensions/shortcuts</code>, then click into the field and press it to start and finish dictation.</span></p>
             <p id="voice-input-error" class="field-error" role="alert" hidden></p>
             <p id="voice-input-note" class="text-muted">Turning this on asks for access to all websites, because the button has to appear on every page. Your browser's speech recognition turns speech into text (Chrome sends the audio to Google), and each site asks once for the microphone.</p>
           </div>
@@ -339,7 +339,7 @@
     <div id="history-view" class="tabs-content" role="tabpanel" aria-labelledby="view-history-btn" tabindex="0">
       <section class="settings-group" aria-labelledby="history-stats-title">
         <div class="section-heading">
-          <h2 class="section-title" id="history-stats-title">All-Time Stats</h2>
+          <h2 class="section-title" id="history-stats-title">All-time stats</h2>
           <span class="text-muted">Totals across every edit you've made.</span>
         </div>
         <div id="history-stats" class="stats-grid">
@@ -360,7 +360,7 @@
 
       <section class="settings-group" aria-labelledby="history-list-title">
         <div class="section-heading">
-          <h2 class="section-title" id="history-list-title">Recent Edits</h2>
+          <h2 class="section-title" id="history-list-title">Recent edits</h2>
           <span class="text-muted" id="history-list-note">Your latest edits, with the changes highlighted.</span>
         </div>
         <div id="history-list" class="list"></div>
@@ -368,7 +368,7 @@
       </section>
       <div class="button-row">
         <button type="button" id="export-history-btn" class="btn btn-outline">Export</button>
-        <button type="button" id="clear-history-btn" class="btn btn-destructive">Clear History</button>
+        <button type="button" id="clear-history-btn" class="btn btn-destructive">Clear history</button>
       </div>
     </div>
 
