@@ -21,7 +21,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -35,9 +34,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.TextView
 import com.sanekxarcs.fixerrors.R
 import com.sanekxarcs.fixerrors.ai.AiClient
 import com.sanekxarcs.fixerrors.ai.ModelOverride
@@ -87,9 +84,6 @@ class FixAccessibilityService : AccessibilityService() {
     /** The last change that was written: `target` is what is in the field now, `before` what was there. */
     private class LastEdit(val target: FieldTarget, val before: String)
 
-    /** A button inside the status message, such as "Try again". */
-    private class PillAction(val label: String, val onTap: () -> Unit)
-
     /** The settings the buttons are built from. A change rebuilds them. */
     private data class ButtonLook(val size: Int, val opacity: Int, val shape: String, val icon: String, val stamp: Long, val voice: Boolean, val snap: Boolean, val shrink: Boolean, val micSide: String)
 
@@ -129,7 +123,7 @@ class FixAccessibilityService : AccessibilityService() {
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var shownLook: ButtonLook? = null
     private var bubbleShownAt = 0L
-    private var pill: View? = null
+    private var pill: StatusPill? = null
 
     private var mic: FrameLayout? = null
     private var micParams: WindowManager.LayoutParams? = null
@@ -157,7 +151,6 @@ class FixAccessibilityService : AccessibilityService() {
     private val hiddenEnds = Runnable { scheduleFocusCheck() }
     private val endUndoOffer = Runnable { withdrawUndo() }
     private val becomeIdle = Runnable { if (isBusy() || undoOffered) stayAwake() else setIdle(true) }
-    private val hidePill = Runnable { removePill() }
 
     // ── Lifecycle ────────────────────────────────────────────────────────────
 
@@ -165,6 +158,8 @@ class FixAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         Store.init(applicationContext)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        // Kept when the system connects again, so a message on the screen can still be removed.
+        if (pill == null) pill = StatusPill(this, windowManager)
         instance = this
         // Settings changes (the button switch) take effect straight away.
         scope.launch { Store.version.collect { scheduleFocusCheck() } }
@@ -788,109 +783,12 @@ class FixAccessibilityService : AccessibilityService() {
     /** The status message near the buttons. `actions` adds buttons such as "Try again" under the text. */
     private fun showPill(message: String, kind: Look.Kind, durationMs: Long, actions: List<PillAction> = emptyList()) {
         if (instance !== this) return
-        removePill()
-        val settings = Store.settings
-        val look = Look.message(kind, settings)
-        val textSize = settings.toastTextSize.coerceIn(Settings.TOAST_TEXT_SIZES)
-        fun scaled(value: Int): Int = dp(value) * textSize / 14
-        val metrics = resources.displayMetrics
-        val faint = (look.text and 0x00FFFFFF) or 0x33000000
-        val label = TextView(this).apply {
-            text = message
-            setTextColor(look.text)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize.toFloat())
-            maxLines = 5
-            ellipsize = TextUtils.TruncateAt.END
-            maxWidth = metrics.widthPixels - dp(32) - scaled(28)
-            if (look.dot != null) {
-                val dot = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(look.dot)
-                    setBounds(0, 0, scaled(8), scaled(8))
-                }
-                setCompoundDrawablesRelative(dot, null, null, null)
-                compoundDrawablePadding = scaled(8)
-            }
-        }
-        val view = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(scaled(14), scaled(9), scaled(14), scaled(9))
-            background = GradientDrawable().apply {
-                cornerRadius = scaled(14).toFloat()
-                setColor(look.background)
-                if (look.dot != null) setStroke(dp(1), faint)
-            }
-            addView(label)
-        }
-        if (actions.isNotEmpty()) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.END
-                setPadding(0, scaled(8), 0, 0)
-            }
-            for ((index, action) in actions.withIndex()) {
-                val button = TextView(this).apply {
-                    text = action.label
-                    setTextColor(look.text)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize.toFloat())
-                    paint.isFakeBoldText = true
-                    gravity = Gravity.CENTER
-                    minHeight = dp(40)
-                    setPadding(scaled(14), scaled(6), scaled(14), scaled(6))
-                    background = GradientDrawable().apply {
-                        cornerRadius = scaled(10).toFloat()
-                        // The first button is the main one: filled. The others are outlined.
-                        if (index == 0) setColor(faint)
-                        setStroke(dp(1), (look.text and 0x00FFFFFF) or 0x66000000)
-                    }
-                    setOnClickListener {
-                        removePill()
-                        action.onTap()
-                    }
-                }
-                val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                if (index > 0) params.marginStart = scaled(8)
-                row.addView(button, params)
-            }
-            view.addView(row)
-        }
-        var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-        // A message without buttons lets taps pass through to the app below.
-        if (actions.isEmpty()) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT,
-        )
-        when (settings.toastPosition) {
-            "top" -> {
-                params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                params.y = dp(56)
-            }
-            "center" -> params.gravity = Gravity.CENTER
-            "bottom" -> {
-                params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                params.y = dp(96)
-            }
-            else -> {
-                // Under the buttons, or above them when they sit low on the screen.
-                params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                val anchor = bubbleParams
-                val size = anchor?.height ?: dp(48)
-                val bubbleY = anchor?.y ?: (metrics.heightPixels * 0.36f).toInt()
-                val micY = micParams?.y ?: bubbleY
-                params.y = if (bubbleY > metrics.heightPixels * 0.6f) maxOf(dp(32), minOf(bubbleY, micY) - dp(if (actions.isEmpty()) 120 else 190))
-                else maxOf(bubbleY, micY) + size + dp(8)
-            }
-        }
-        if (runCatching { windowManager.addView(view, params) }.isSuccess) pill = view
-        handler.removeCallbacks(hidePill)
-        if (durationMs > 0) handler.postDelayed(hidePill, durationMs)
+        val anchor = StatusPill.Anchor(bubbleParams?.y, bubbleParams?.height, micParams?.y)
+        pill?.show(message, kind, durationMs, actions, Store.settings, anchor)
     }
 
     private fun removePill() {
-        handler.removeCallbacks(hidePill)
-        pill?.let { view -> runCatching { windowManager.removeView(view) } }
-        pill = null
+        pill?.dismiss()
     }
 
     // ── Button gestures ──────────────────────────────────────────────────────

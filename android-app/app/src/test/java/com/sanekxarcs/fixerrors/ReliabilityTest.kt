@@ -88,4 +88,19 @@ class ReliabilityTest {
         assertEquals(110 to 500, place("left", 0, 500))
         assertEquals(790 to 500, place("right", 900, 500))
     }
+
+    @Test
+    fun messageStaysClearOfTheButtons() {
+        fun place(buttonY: Int, micY: Int = buttonY, room: Int = 300) =
+            ButtonRules.messageY(buttonY, micY, size = 100, gap = 10, room = room, top = 50, screenHeight = 2000)
+        assertEquals(610, place(500))
+        assertEquals(720, place(500, micY = 610))
+        assertEquals(610, place(500, micY = 390))
+        // Low on the screen: above the higher one of the two.
+        assertEquals(1310, place(1200))
+        assertEquals(901, place(1201))
+        assertEquals(1490, place(1900, micY = 1790))
+        // Never off the top.
+        assertEquals(50, place(1201, room = 1200))
+    }
 }

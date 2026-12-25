@@ -42,4 +42,13 @@ object ButtonRules {
             else -> x to along(y, true, screenHeight)
         }
     }
+
+    /**
+     * Where the message near the buttons goes: under them, or above when they sit
+     * low on the screen. `room` is kept for the message there, and it never goes
+     * higher than `top`. All in pixels.
+     */
+    fun messageY(buttonY: Int, micY: Int, size: Int, gap: Int, room: Int, top: Int, screenHeight: Int): Int =
+        if (buttonY > screenHeight * 0.6f) maxOf(top, minOf(buttonY, micY) - room)
+        else maxOf(buttonY, micY) + size + gap
 }

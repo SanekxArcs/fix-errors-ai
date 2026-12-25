@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.graphics.Rect
 import android.os.Looper
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -441,5 +442,95 @@ class ServiceTest {
             waitUntil("the normal button") { button()!!.contentDescription.contains("Tap to fix") }
             assertEquals("teh cat", field.text.toString())
         }
+    }
+
+    // ── The message ──────────────────────────────────────────────────────────
+
+    /** The window of the message with this text. */
+    private fun messageWindow(text: String): WindowManager.LayoutParams =
+        views().first { view -> allViews(view).any { it is TextView && text in it.text } }.layoutParams as WindowManager.LayoutParams
+
+    /** Shows a message with these settings and tells where it is: gravity and y. */
+    private fun messagePlace(settings: Settings): Pair<Int, Int> {
+        Store.settings = settings
+        event()
+        service.showMessage("Hello")
+        return messageWindow("Hello").let { it.gravity to it.y }
+    }
+
+    /** 420 dpi, rounded down as in the service. */
+    private fun dp(value: Int) = (value * 2.625f).toInt()
+
+    @Test
+    fun messageGoesToTheChosenPlace() {
+        assertEquals((Gravity.TOP or Gravity.CENTER_HORIZONTAL) to dp(56), messagePlace(Settings(toastPosition = "top")))
+        assertEquals(Gravity.CENTER to 0, messagePlace(Settings(toastPosition = "center")))
+        assertEquals((Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL) to dp(96), messagePlace(Settings(toastPosition = "bottom")))
+        assertEquals(1, messages().count { it == "Hello" })
+    }
+
+    @Test
+    fun messageStaysNearTheButton() {
+        val top = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        // No button on the screen: as if it was at its first place.
+        val usual = (service.resources.displayMetrics.heightPixels * 0.36f).toInt()
+        assertEquals(top to usual + dp(48) + dp(8), messagePlace(Settings()))
+
+        focus = field("text")
+        Store.bubbleY = 300
+        assertEquals(top to 300 + dp(60) + dp(8), messagePlace(Settings(bubbleSize = 60)))
+        // Under the microphone, which is under the button.
+        assertEquals(top to 300 + 2 * (dp(48) + dp(8)), messagePlace(Settings(voiceEnabled = true)))
+
+        // Low on the screen: above both.
+        focus = null
+        event()
+        focus = field("text")
+        Store.bubbleY = 2000
+        assertEquals(top to 2000 - dp(120), messagePlace(Settings()))
+        assertEquals(top to 2000 - dp(48) - dp(8) - dp(120), messagePlace(Settings(voiceEnabled = true, micSide = "top")))
+    }
+
+    @Test
+    fun onlyAMessageWithButtonsTakesTaps() {
+        fun letsTapsThrough(text: String) = messageWindow(text).flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0
+        service.showMessage("Hello")
+        assertTrue(letsTapsThrough("Hello"))
+        focus = field("text")
+        event()
+        dropOn("Hide for")
+        assertFalse(letsTapsThrough("is hidden for"))
+    }
+
+    @Test
+    fun messageGoesAwayByItself() {
+        Store.settings = Settings(toastSeconds = 3)
+        service.showMessage("First")
+        pass(2000)
+        // A new message starts its own time.
+        service.showMessage("Second")
+        assertFalse("First" in messages())
+        pass(2000)
+        assertTrue("Second" in messages())
+        pass(1500)
+        assertFalse("Second" in messages())
+    }
+
+    @Test
+    fun tappedButtonClosesItsMessageBeforeItActs() {
+        // Nothing listens there, so the action fails at once.
+        val port = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+        Store.settings = Settings(aiProvider = "lmstudio", lmStudioUrl = "http://127.0.0.1:$port")
+        focus = field("teh cat")
+        Store.bubbleY = 2000
+        event()
+        tapButton()
+        waitUntil("the error") { "Try again" in messages() }
+        // Buttons make the message higher, so it keeps more distance.
+        assertEquals(2000 - dp(190), messageWindow("Error: ").y)
+        tap("Try again")
+        // The message of the new attempt is not the one that was closed.
+        assertFalse("Try again" in messages())
+        assertTrue(messages().any { it.startsWith("Waiting for") })
     }
 }
