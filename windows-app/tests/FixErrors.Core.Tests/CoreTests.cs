@@ -416,6 +416,73 @@ public class AiServiceTests
         Assert.Equal("lmstudio", usedFallback?.Provider);
     }
 
+    // The service whose request to one endpoint fails; the other endpoints answer normally.
+    private static AiService FailingAt(AppStore store, string endpoint, Func<HttpResponseMessage> failure)
+    {
+        store.Settings.GeminiApiKey = "key";
+        store.Settings.AiProvider = endpoint == "lmstudio" ? "lmstudio" : "gemini";
+        var handler = new FakeHandler((request, _) =>
+        {
+            var method = request.RequestUri!.Segments[^1].Split(':');
+            var called = request.RequestUri.IsLoopback ? "lmstudio" : method.Length > 1 ? method[1] : "caps";
+            return called == endpoint ? failure() : Gemini(request, "{}");
+        });
+        return new AiService(store, new ModelLimiter(store), new HttpClient(handler));
+    }
+
+    private static long CooldownUntil(AppStore store, string endpoint) => store.GetUsage(endpoint == "lmstudio"
+        ? ModelLimiter.Key("lmstudio", "", Catalog.DefaultLmStudioUrl)
+        : ModelLimiter.Key("gemini", Catalog.DefaultGeminiModel))?.CooldownUntil ?? 0;
+
+    [Theory]
+    [InlineData("caps", 500, "Could not check this model's token limits. No text-generation request was sent.")]
+    [InlineData("countTokens", 500, "Could not count tokens. No text-generation request was sent.")]
+    [InlineData("generateContent", 500, "Internal Server Error")]
+    [InlineData("generateContent", 599, "Gemini request failed")]
+    [InlineData("lmstudio", 500, "LM Studio error: Internal Server Error")]
+    [InlineData("lmstudio", 599, "LM Studio error: ")]
+    public async Task FailureWithoutAMessageGetsADefaultOne(string endpoint, int status, string expected)
+    {
+        using var fixture = new StoreFixture();
+        var ai = FailingAt(fixture.Store, endpoint, () => Json("not json", (HttpStatusCode)status));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => ai.CallConfiguredAsync("text", "fixGrammar", default));
+        Assert.Equal(expected, error.Message);
+        Assert.Equal(0, CooldownUntil(fixture.Store, endpoint));
+    }
+
+    [Theory]
+    [InlineData("caps")]
+    [InlineData("countTokens")]
+    [InlineData("generateContent")]
+    [InlineData("lmstudio")]
+    public async Task TooManyRequestsStartsACooldown(string endpoint)
+    {
+        using var fixture = new StoreFixture();
+        var ai = FailingAt(fixture.Store, endpoint, () =>
+            Json("""{"error":{"message":"Quota exceeded.","details":[{"retryDelay":"300s"}]}}""", HttpStatusCode.TooManyRequests));
+        var before = ModelLimiter.NowMs;
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => ai.CallConfiguredAsync("text", "fixGrammar", default));
+        Assert.Equal("Quota exceeded.", error.Message);
+        Assert.InRange(CooldownUntil(fixture.Store, endpoint), before + 300_000, ModelLimiter.NowMs + 300_000);
+        await Assert.ThrowsAsync<ModelLimitException>(() => ai.CallConfiguredAsync("text", "fixGrammar", default));
+    }
+
+    [Theory]
+    [InlineData("gemini", """{"candidates":[{"content":{"parts":[{"text":"A"}]}}],"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":3,"totalTokenCount":15}}""", 12L, 3L, 15L)]
+    [InlineData("gemini", """{"candidates":[{"content":{"parts":[{"text":"A"}]}}]}""", null, null, null)]
+    [InlineData("lmstudio", """{"choices":[{"message":{"content":"A"}}],"usage":{"prompt_tokens":12,"completion_tokens":3,"total_tokens":15}}""", 12L, 3L, 15L)]
+    [InlineData("lmstudio", """{"choices":[{"message":{"content":"A"}}]}""", null, null, null)]
+    public async Task ReportsTokenUsage(string provider, string answerJson, long? input, long? output, long? total)
+    {
+        using var fixture = new StoreFixture();
+        fixture.Store.Settings.AiProvider = provider;
+        fixture.Store.Settings.GeminiApiKey = "key";
+        var handler = new FakeHandler((request, _) => provider == "lmstudio" ? Json(answerJson) : Gemini(request, answerJson));
+        var ai = new AiService(fixture.Store, new ModelLimiter(fixture.Store), new HttpClient(handler));
+        var tokens = (await ai.CallConfiguredAsync("text", "fixGrammar", default)).Tokens;
+        Assert.Equal((input, output, total), (tokens.Input, tokens.Output, tokens.Total));
+    }
+
     [Fact]
     public async Task SlowProviderBecomesRetryableTimeout()
     {

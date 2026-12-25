@@ -208,6 +208,15 @@ public sealed partial class AiService
         return 60;
     }
 
+    /// <summary>Turns a failed response into an error. A 429 also starts the model's cooldown.</summary>
+    private async Task ThrowIfFailedAsync(HttpResponseMessage response, JsonNode? body, string quotaKey, string defaultMessage)
+    {
+        if (response.IsSuccessStatusCode) return;
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            await _limiter.RememberCooldownAsync(quotaKey, RetrySeconds(response, body));
+        throw new InvalidOperationException(ErrorMessage(body) ?? defaultMessage);
+    }
+
     private HttpRequestMessage GeminiRequest(HttpMethod method, string path, string apiKey, JsonNode? body = null)
     {
         var request = new HttpRequestMessage(method, GeminiBase + path);
@@ -229,12 +238,8 @@ public sealed partial class AiService
 
         using var response = await _http.SendAsync(GeminiRequest(HttpMethod.Get, model!, apiKey), ct);
         var body = await ReadJsonAsync(response, ct);
-        if (!response.IsSuccessStatusCode)
-        {
-            if (response.StatusCode == HttpStatusCode.TooManyRequests)
-                await _limiter.RememberCooldownAsync(ModelLimiter.Key("gemini", model), RetrySeconds(response, body));
-            throw new InvalidOperationException(ErrorMessage(body) ?? "Could not check this model's token limits. No text-generation request was sent.");
-        }
+        await ThrowIfFailedAsync(response, body, ModelLimiter.Key("gemini", model),
+            "Could not check this model's token limits. No text-generation request was sent.");
         var input = (long?)body?["inputTokenLimit"] ?? 0;
         var output = (long?)body?["outputTokenLimit"] ?? 0;
         if (input <= 0 || output <= 0)
@@ -319,12 +324,7 @@ public sealed partial class AiService
                    GeminiRequest(HttpMethod.Post, $"{model}:countTokens", apiKey, new JsonObject { ["contents"] = Contents() }), ct))
         {
             var countBody = await ReadJsonAsync(countResponse, ct);
-            if (!countResponse.IsSuccessStatusCode)
-            {
-                if (countResponse.StatusCode == HttpStatusCode.TooManyRequests)
-                    await _limiter.RememberCooldownAsync(quotaKey, RetrySeconds(countResponse, countBody));
-                throw new InvalidOperationException(ErrorMessage(countBody) ?? "Could not count tokens. No text-generation request was sent.");
-            }
+            await ThrowIfFailedAsync(countResponse, countBody, quotaKey, "Could not count tokens. No text-generation request was sent.");
             totalTokens = (long?)countBody?["totalTokens"] ?? -1;
         }
 
@@ -335,13 +335,13 @@ public sealed partial class AiService
             ["generationConfig"] = new JsonObject { ["maxOutputTokens"] = limits.MaxOutputTokens }
         }), ct);
         var data = await ReadJsonAsync(response, ct);
-        if (!response.IsSuccessStatusCode)
-        {
-            if (response.StatusCode == HttpStatusCode.TooManyRequests)
-                await _limiter.RememberCooldownAsync(quotaKey, RetrySeconds(response, data));
-            throw new InvalidOperationException(ErrorMessage(data) ?? response.ReasonPhrase ?? "Gemini request failed");
-        }
+        await ThrowIfFailedAsync(response, data, quotaKey, response.ReasonPhrase ?? "Gemini request failed");
+        return ReadGemini(data, original);
+    }
 
+    /// <summary>The answer of a generateContent response. An answer that was cut short is an error.</summary>
+    private static AiResult ReadGemini(JsonNode? data, string original)
+    {
         var candidate = (data?["candidates"] as JsonArray)?.FirstOrDefault();
         // Thinking models can return thought parts; only the answer parts are text to paste.
         var answer = new StringBuilder();
@@ -400,31 +400,32 @@ public sealed partial class AiService
         using (response)
         {
             var data = await ReadJsonAsync(response, ct);
-            if (!response.IsSuccessStatusCode)
-            {
-                if (response.StatusCode == HttpStatusCode.TooManyRequests)
-                    await _limiter.RememberCooldownAsync(quotaKey, RetrySeconds(response, data));
-                throw new InvalidOperationException(ErrorMessage(data) ?? $"LM Studio error: {response.ReasonPhrase}");
-            }
-            var choice = (data?["choices"] as JsonArray)?.FirstOrDefault();
-            // Reasoning models may prefix their answer with a <think> block.
-            var answer = ThinkBlock().Replace(choice?["message"]?["content"]?.ToString() ?? "", "").Trim();
-            var cutOff = choice?["finish_reason"]?.ToString() == "length";
-            if (answer.Length == 0)
-                throw new InvalidOperationException(cutOff
-                    ? "LM Studio stopped at its output limit before writing an answer. Raise the model's output limit or shorten the text."
-                    : "LM Studio returned an empty answer. Check that a model is loaded.");
-            // A <think> block that was never closed is all reasoning and no answer.
-            if (cutOff || answer.StartsWith("<think>", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("LM Studio's answer was cut off, so it was not used. Raise the model's output limit or shorten the text.");
-            var usage = data?["usage"];
-            return new AiResult(StripSurroundingQuotes(answer, text), new TokenUsage
-            {
-                Input = (long?)usage?["prompt_tokens"],
-                Output = (long?)usage?["completion_tokens"],
-                Total = (long?)usage?["total_tokens"]
-            });
+            await ThrowIfFailedAsync(response, data, quotaKey, $"LM Studio error: {response.ReasonPhrase}");
+            return ReadLmStudio(data, text);
         }
+    }
+
+    /// <summary>The answer of a chat completion. As with Gemini, a cut-off answer is an error.</summary>
+    private static AiResult ReadLmStudio(JsonNode? data, string original)
+    {
+        var choice = (data?["choices"] as JsonArray)?.FirstOrDefault();
+        // Reasoning models may prefix their answer with a <think> block.
+        var answer = ThinkBlock().Replace(choice?["message"]?["content"]?.ToString() ?? "", "").Trim();
+        var cutOff = choice?["finish_reason"]?.ToString() == "length";
+        if (answer.Length == 0)
+            throw new InvalidOperationException(cutOff
+                ? "LM Studio stopped at its output limit before writing an answer. Raise the model's output limit or shorten the text."
+                : "LM Studio returned an empty answer. Check that a model is loaded.");
+        // A <think> block that was never closed is all reasoning and no answer.
+        if (cutOff || answer.StartsWith("<think>", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("LM Studio's answer was cut off, so it was not used. Raise the model's output limit or shorten the text.");
+        var usage = data?["usage"];
+        return new AiResult(StripSurroundingQuotes(answer, original), new TokenUsage
+        {
+            Input = (long?)usage?["prompt_tokens"],
+            Output = (long?)usage?["completion_tokens"],
+            Total = (long?)usage?["total_tokens"]
+        });
     }
 
     /// <summary>
