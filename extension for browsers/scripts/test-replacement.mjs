@@ -78,4 +78,41 @@ for (const [answer, original, expected] of [
   ['"', 'x', '"'],
   ['', 'x', '']
 ]) assert.equal(context.stripSurroundingQuotes(answer, original), expected);
+
+// Provider answers: only a complete answer is used, with its token counts.
+vm.runInContext(background.slice(background.indexOf('function emptyGeminiReason'), background.indexOf('async function callGeminiAI')), context);
+vm.runInContext(background.slice(background.indexOf('function readLmStudioAnswer'), background.indexOf('async function callLMStudioAI')), context);
+// Objects from the vm context have other prototypes, so they are compared as JSON.
+const checkAnswer = (read, data, text, tokens) => assert.equal(JSON.stringify(read(data, 'teh cat')), JSON.stringify({ text, tokens }));
+const noTokens = { input: null, output: null, total: null };
+const gemini = (finishReason, ...parts) => ({ candidates: [{ finishReason, content: { parts } }] });
+const answer = { text: ' "The cat."\n' };
+checkAnswer(context.readGeminiAnswer, {
+  ...gemini('STOP', { text: 'Let me think.', thought: true }, { text: 'The ' }, { text: 'cat.' }),
+  usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 0, totalTokenCount: 9 }
+}, 'The cat.', { input: 5, output: 0, total: 9 });
+for (const finish of [undefined, 'STOP', 'FINISH_REASON_UNSPECIFIED']) checkAnswer(context.readGeminiAnswer, gemini(finish, answer), 'The cat.', noTokens);
+for (const [data, error] of [
+  [gemini('MAX_TOKENS'), /whole output limit before writing/],
+  [gemini('MAX_TOKENS', answer), /cut off at the output limit/],
+  [gemini('SAFETY'), /declined to answer \(SAFETY\)/],
+  [gemini('SAFETY', answer), /stopped before the end of the answer \(SAFETY\)/],
+  [gemini('STOP', { text: 'Only a thought', thought: true }), /returned no text \(STOP\)/],
+  [{ promptFeedback: { blockReason: 'OTHER' } }, /blocked this request \(OTHER\)/],
+  [{}, /returned no text\. Your text/]
+]) assert.throws(() => context.readGeminiAnswer(data, 'teh cat'), error);
+
+const lmStudio = (content, finish_reason = 'stop') => ({ choices: [{ message: { content }, finish_reason }] });
+checkAnswer(context.readLmStudioAnswer, {
+  ...lmStudio('<think>Fix\nit.</think>\n"The cat."'),
+  usage: { prompt_tokens: 5, completion_tokens: 0, total_tokens: 9 }
+}, 'The cat.', { input: 5, output: 0, total: 9 });
+checkAnswer(context.readLmStudioAnswer, lmStudio('The cat.'), 'The cat.', noTokens);
+for (const [data, error] of [
+  [lmStudio('<think>Still thinking'), /answer was cut off/],
+  [lmStudio('The c', 'length'), /answer was cut off/],
+  [lmStudio('<think>Done.</think>', 'length'), /output limit before writing/],
+  [lmStudio('<think>Done.</think>'), /empty answer/],
+  [{}, /empty answer/]
+]) assert.throws(() => context.readLmStudioAnswer(data, 'teh cat'), error);
 console.log('Replacement regression checks passed.');

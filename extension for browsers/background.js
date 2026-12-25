@@ -791,7 +791,7 @@ async function callConfiguredAI(text, settings, action, signal, context = "", ov
     try {
       if (selection.provider === "lmstudio") return await callLMStudioAI(text, selection.url, selection.model, action, attempt, context);
       if (!settings.geminiApiKey) throw new Error("Add your Gemini API key in the extension settings before processing text.");
-      return await callGeminiAI(text, settings.geminiApiKey, action, selection.model, "", attempt, context);
+      return await callGeminiAI(text, settings.geminiApiKey, action, selection.model, attempt, context);
     } catch (error) {
       if (deadline.aborted && !signal?.aborted) throw requestTimeoutFailure(selection, timeoutMs);
       throw error;
@@ -810,6 +810,13 @@ async function callConfiguredAI(text, settings, action, signal, context = "", ov
   }
 }
 
+// Reports a failed provider response; a 429 also starts the model's cooldown.
+async function throwProviderError(response, quotaKey, defaultMessage) {
+  const errData = await response.json().catch(() => ({}));
+  if (response.status === 429) await rememberModelCooldown(quotaKey, providerRetrySeconds(response, errData));
+  throw new Error(errData.error?.message || defaultMessage);
+}
+
 const geminiModelCaps = new Map();
 
 // Cached in session storage too: the worker restarts after every idle period,
@@ -821,11 +828,7 @@ async function getGeminiModelCaps(model, apiKey, signal, quotaKey) {
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}?key=${apiKey}`, {
     signal: signal || AbortSignal.timeout(30000)
   });
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({}));
-    if (response.status === 429) await rememberModelCooldown(quotaKey, providerRetrySeconds(response, error));
-    throw new Error(error.error?.message || "Could not check this model's token limits. No text-generation request was sent.");
-  }
+  if (!response.ok) await throwProviderError(response, quotaKey, "Could not check this model's token limits. No text-generation request was sent.");
   const caps = await response.json();
   if (![caps.inputTokenLimit, caps.outputTokenLimit].every(value => Number.isSafeInteger(value) && value > 0)) {
     throw quotaFailure("Could not verify this model's token limits. No text-generation request was sent.");
@@ -846,81 +849,76 @@ function emptyGeminiReason(data, candidate) {
   }
 }
 
-async function callGeminiAI(text, apiKey, action, primaryModel = DEFAULT_GEMINI_MODEL, fallbackModel = "", signal = null, context = "") {
+// The answer of a generateContent response, or an error when there is none to use.
+function readGeminiAnswer(data, original) {
+  const candidate = data.candidates?.[0];
+  // Thinking models can return thought parts; only the answer parts are text to paste.
+  const aiResponseText = (candidate?.content?.parts || []).filter(part => !part.thought && typeof part.text === "string").map(part => part.text).join("");
+  if (!aiResponseText.trim()) throw new Error(emptyGeminiReason(data, candidate));
+  // An answer that was cut short would replace the text with a part of it.
+  const finish = candidate.finishReason;
+  if (finish === "MAX_TOKENS") throw new Error("The answer was cut off at the output limit, so it was not used. Shorten the text, raise the output limit in Settings → Model limits, or try another model.");
+  if (finish && finish !== "STOP" && finish !== "FINISH_REASON_UNSPECIFIED") throw new Error(`Gemini stopped before the end of the answer (${finish}), so it was not used.`);
+  const usage = data.usageMetadata || {};
+  const tokens = {
+    input: usage.promptTokenCount ?? null,
+    output: usage.candidatesTokenCount ?? null,
+    total: usage.totalTokenCount ?? null
+  };
+  return { text: stripSurroundingQuotes(aiResponseText.trim(), original), tokens };
+}
+
+async function callGeminiAI(text, apiKey, action, model = DEFAULT_GEMINI_MODEL, signal = null, context = "") {
   const prompt = buildPrompt(await chrome.storage.local.get(ACTION_STORAGE_KEYS), action, text, context);
+  if (signal?.aborted) throw makeAbortError();
 
-  const modelsToTry = [primaryModel];
-  if (fallbackModel && fallbackModel !== primaryModel) {
-    modelsToTry.push(fallbackModel);
+  try {
+    const quotaKey = modelLimitKey("gemini", model);
+    await checkModelAvailability(quotaKey);
+    const modelCaps = await getGeminiModelCaps(model, apiKey, signal, quotaKey);
+    const contents = [{ parts: [{ text: prompt }] }];
+    const countResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:countTokens?key=${apiKey}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contents }), signal: signal || AbortSignal.timeout(30000)
+    });
+    if (!countResponse.ok) await throwProviderError(countResponse, quotaKey, "Could not count tokens. No text-generation request was sent.");
+    const count = await countResponse.json();
+    const limits = await reserveModelUsage(quotaKey, count.totalTokens, signal, modelCaps);
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents,
+        generationConfig: { maxOutputTokens: limits.maxOutputTokens }
+      }),
+      signal: signal || AbortSignal.timeout(30000)
+    });
+    if (!response.ok) await throwProviderError(response, quotaKey, response.statusText);
+    return readGeminiAnswer(await response.json(), text);
+  } catch (error) {
+    // A cancel is not a model failure, so it is not logged as one.
+    if (!isAbortError(error)) console.warn(`Gemini model failed: ${model}`, error);
+    throw error;
   }
+}
 
-  let lastError;
-
-  for (const model of modelsToTry) {
-    if (signal?.aborted) throw makeAbortError();
-    const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-
-    try {
-      const quotaKey = modelLimitKey("gemini", model);
-      await checkModelAvailability(quotaKey);
-      const modelCaps = await getGeminiModelCaps(model, apiKey, signal, quotaKey);
-      const contents = [{ parts: [{ text: prompt }] }];
-      const countResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:countTokens?key=${apiKey}`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contents }), signal: signal || AbortSignal.timeout(30000)
-      });
-      if (!countResponse.ok) {
-        const countError = await countResponse.json().catch(() => ({}));
-        if (countResponse.status === 429) await rememberModelCooldown(quotaKey, providerRetrySeconds(countResponse, countError));
-        throw new Error(countError.error?.message || "Could not count tokens. No text-generation request was sent.");
-      }
-      const count = await countResponse.json();
-      const limits = await reserveModelUsage(quotaKey, count.totalTokens, signal, modelCaps);
-      const response = await fetch(API_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents,
-          generationConfig: { maxOutputTokens: limits.maxOutputTokens }
-        }),
-        signal: signal || AbortSignal.timeout(30000)
-      });
-
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        if (response.status === 429) await rememberModelCooldown(quotaKey, providerRetrySeconds(response, errData));
-        throw new Error(errData.error?.message || response.statusText);
-      }
-
-      const data = await response.json();
-      const candidate = data.candidates?.[0];
-      // Thinking models can return thought parts; only the answer parts are text to paste.
-      const aiResponseText = (candidate?.content?.parts || []).filter(part => !part.thought && typeof part.text === "string").map(part => part.text).join("");
-      if (!aiResponseText.trim()) throw new Error(emptyGeminiReason(data, candidate));
-      // An answer that was cut short would replace the text with a part of it.
-      const finish = candidate.finishReason;
-      if (finish === "MAX_TOKENS") throw new Error("The answer was cut off at the output limit, so it was not used. Shorten the text, raise the output limit in Settings → Model limits, or try another model.");
-      if (finish && finish !== "STOP" && finish !== "FINISH_REASON_UNSPECIFIED") throw new Error(`Gemini stopped before the end of the answer (${finish}), so it was not used.`);
-      const usage = data.usageMetadata || {};
-      const tokens = {
-        input: usage.promptTokenCount ?? null,
-        output: usage.candidatesTokenCount ?? null,
-        total: usage.totalTokenCount ?? null
-      };
-      return { text: stripSurroundingQuotes(aiResponseText.trim(), text), tokens };
-    } catch (error) {
-      // A cancel is not a model failure — don't burn the fallback model on it.
-      if (isAbortError(error)) throw error;
-      lastError = error;
-      console.warn(`Gemini model failed: ${model}`, error);
-    }
-  }
-
-  if (modelsToTry.length > 1) {
-    throw new Error(`Primary and fallback model failed. ${lastError?.message || "Unknown error"}`);
-  }
-
-  throw lastError || new Error("Gemini request failed");
+// The answer of a chat completion, or an error when there is none to use.
+function readLmStudioAnswer(data, original) {
+  // Reasoning models may prefix their answer with a <think> block.
+  const aiResponseText = (data.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  const cutOff = data.choices?.[0]?.finish_reason === "length";
+  if (!aiResponseText) throw new Error(cutOff
+    ? "LM Studio stopped at its output limit before writing an answer. Raise the model's output limit or shorten the text."
+    : "LM Studio returned an empty answer. Check that a model is loaded.");
+  // A <think> block that was never closed is all reasoning and no answer.
+  if (cutOff || /^<think>/i.test(aiResponseText)) throw new Error("LM Studio's answer was cut off, so it was not used. Raise the model's output limit or shorten the text.");
+  const usage = data.usage || {};
+  const tokens = {
+    input: usage.prompt_tokens ?? null,
+    output: usage.completion_tokens ?? null,
+    total: usage.total_tokens ?? null
+  };
+  return { text: stripSurroundingQuotes(aiResponseText, original), tokens };
 }
 
 async function callLMStudioAI(text, baseUrl, model, action, signal = null, context = "") {
@@ -945,26 +943,6 @@ async function callLMStudioAI(text, baseUrl, model, action, signal = null, conte
     signal: signal || AbortSignal.timeout(30000)
   });
 
-  if (!response.ok) {
-    const errData = await response.json().catch(() => ({}));
-    if (response.status === 429) await rememberModelCooldown(quotaKey, providerRetrySeconds(response, errData));
-    throw new Error(errData.error?.message || `LM Studio error: ${response.statusText}`);
-  }
-
-  const data = await response.json();
-  // Reasoning models may prefix their answer with a <think> block.
-  const aiResponseText = (data.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
-  const cutOff = data.choices?.[0]?.finish_reason === "length";
-  if (!aiResponseText) throw new Error(cutOff
-    ? "LM Studio stopped at its output limit before writing an answer. Raise the model's output limit or shorten the text."
-    : "LM Studio returned an empty answer. Check that a model is loaded.");
-  // A <think> block that was never closed is all reasoning and no answer.
-  if (cutOff || /^<think>/i.test(aiResponseText)) throw new Error("LM Studio's answer was cut off, so it was not used. Raise the model's output limit or shorten the text.");
-  const usage = data.usage || {};
-  const tokens = {
-    input: usage.prompt_tokens ?? null,
-    output: usage.completion_tokens ?? null,
-    total: usage.total_tokens ?? null
-  };
-  return { text: stripSurroundingQuotes(aiResponseText, text), tokens };
+  if (!response.ok) await throwProviderError(response, quotaKey, `LM Studio error: ${response.statusText}`);
+  return readLmStudioAnswer(await response.json(), text);
 }
