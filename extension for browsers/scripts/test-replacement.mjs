@@ -8,7 +8,8 @@ const context = vm.createContext({ setTimeout, NodeFilter: { SHOW_TEXT: 4 } });
 vm.runInContext(`let savedSelectionInfo = null; ${content.slice(content.indexOf('  function removeBuffers'), content.indexOf('  function showInlineReviewPanel'))}`, context);
 context.getSelectionFor = () => ({ rangeCount: 0 });
 context.document = { execCommand: () => true };
-context.el = { isConnected: true, innerText: 'typo' };
+let userTypes;
+context.el = { isConnected: true, innerText: 'typo', addEventListener: (type, listener) => { userTypes = listener; }, removeEventListener() {} };
 
 // Editors can report a successful command but reject/revert the change.
 await assert.rejects(vm.runInContext('insertTextGuarded(el, "fixed", "typo")', context), /did not keep/);
@@ -19,7 +20,15 @@ context.document.execCommand = () => {
 };
 await assert.rejects(vm.runInContext('insertTextGuarded(el, "fixed", "typo")', context), /did not keep/);
 context.document.execCommand = () => { context.el.innerText = 'fixed'; return true; };
-await vm.runInContext('insertTextGuarded(el, "fixed", "typo")', context);
+assert.equal((await vm.runInContext('insertTextGuarded(el, "fixed", "typo")', context)).typed, false);
+// A revert is still noticed when the user types right after it.
+context.el.innerText = 'typo';
+context.document.execCommand = () => {
+  context.el.innerText = 'fixed';
+  setTimeout(() => { context.el.innerText = 'typo'; userTypes({ isTrusted: true }); context.el.innerText = 'typox'; }, 0);
+  return true;
+};
+await assert.rejects(vm.runInContext('insertTextGuarded(el, "fixed", "typo")', context), /did not keep/);
 await assert.rejects(vm.runInContext('replaceSelectedText("typo", "fixed")', context), /selection is no longer/);
 vm.runInContext('savedSelectionInfo = { text: "different request" }', context);
 await assert.rejects(vm.runInContext('replaceSelectedText("typo", "fixed")', context), /Another selection/);

@@ -1184,12 +1184,28 @@ if (!window.lbxFixErrorsInjected) {
     }
   }
 
+  // Give framework editors time to reconcile or revert our edit. Resolves to what the
+  // field held when the user first typed during that time, or null if they did not.
+  // beforeinput, because edits made by scripts (execCommand) do not fire it.
+  async function settleEdit(el, read) {
+    let held = null;
+    const onUserEdit = event => { if (event.isTrusted) held ??= read(); };
+    el.addEventListener("beforeinput", onUserEdit, true);
+    try {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    } finally {
+      el.removeEventListener("beforeinput", onUserEdit, true);
+    }
+    return held;
+  }
+
   // Rich-text editors (e.g. Slack) can wipe an entire editable region when the
   // replaced selection included a non-text embed such as an @mention chip —
   // execCommand("insertText") deletes the whole selection but the host page's
   // own editor sometimes fails to reconcile that and clears the field. Detect
   // that and restore the original text so the user's message isn't lost.
-  // Resolves to true when the browser's own undo can take the edit back exactly.
+  // nativeUndo: the browser's own undo can take the edit back exactly.
+  // typed: the user already typed after the edit.
   async function insertTextGuarded(el, replacement, original) {
     const before = el.innerText;
     const sel = getSelectionFor(el);
@@ -1200,7 +1216,7 @@ if (!window.lbxFixErrorsInjected) {
     }
     removeBuffers(buffers);
     // Let framework editors reconcile the native edit before acknowledging it.
-    await new Promise(resolve => setTimeout(resolve, 50));
+    const held = await settleEdit(el, () => el.innerText);
     if (!el.isConnected) {
       throw new Error("The editor was replaced. Copy the result from extension history and paste it manually.");
     }
@@ -1208,10 +1224,10 @@ if (!window.lbxFixErrorsInjected) {
       document.execCommand("insertText", false, original);
       throw new Error("Couldn't safely replace this text — original text restored. Copy the result and paste it manually.");
     }
-    if (original !== replacement && el.innerText === before) {
+    if (original !== replacement && (el.innerText === before || held === before)) {
       throw new Error("The editor did not keep the replacement. Copy the result from extension history and paste it manually.");
     }
-    return !buffers.length;
+    return { nativeUndo: !buffers.length, typed: held !== null };
   }
 
   function recoverEditableRange(info) {
@@ -1238,7 +1254,8 @@ if (!window.lbxFixErrorsInjected) {
     return null;
   }
 
-  // Resolves to the id of the change for undo, or undefined when nothing changed.
+  // Resolves to the id of the change for undo, or undefined when nothing changed or
+  // the user has already typed after it.
   async function replaceSelectedText(original, replacement) {
     lastChange = null;
     // If we have a saved selection from Reply Assist, restore it and use it
@@ -1258,12 +1275,17 @@ if (!window.lbxFixErrorsInjected) {
         const expected = value.substring(0, info.start) + replacement + value.substring(info.end);
         setInputValue(el, expected);
         el.setSelectionRange(info.start, info.start + replacement.length);
-        await new Promise(resolve => setTimeout(resolve, 50));
-        if (!el.isConnected || el.value !== expected) {
+        const held = await settleEdit(el, () => el.value);
+        // The user may have typed on top of the replacement; that is not a revert.
+        // A page that puts its own copy back on a key press ends as the original plus that key.
+        const reverted = el.value.startsWith(value.slice(0, info.end)) && !el.value.startsWith(expected.slice(0, info.start + replacement.length));
+        const typedAfter = held === expected && !reverted;
+        if (!el.isConnected || (el.value !== expected && !typedAfter)) {
           throw new Error("The field did not keep the replacement. Copy the result from extension history and paste it manually.");
         }
         if (savedSelectionInfo === info) savedSelectionInfo = null;
-        if (original === replacement) return;
+        // Undo would take the user's newer typing away, so it is not offered.
+        if (original === replacement || el.value !== expected) return;
         return rememberChange({ type: "input", element: el, before: value, after: expected, start: info.start, end: info.end, original });
       }
 
@@ -1286,9 +1308,9 @@ if (!window.lbxFixErrorsInjected) {
         head.setEnd(info.range.startContainer, info.range.startOffset);
         const start = head.toString().length;
         const tail = before.length - start - info.range.toString().length;
-        const nativeUndo = await insertTextGuarded(el, replacement, original);
+        const { nativeUndo, typed } = await insertTextGuarded(el, replacement, original);
         if (savedSelectionInfo === info) savedSelectionInfo = null;
-        if (original === replacement) return;
+        if (original === replacement || typed) return;
         return rememberChange({ type: "contenteditable", element: el, before, after: el.textContent, start, tail, nativeUndo, original });
       }
 

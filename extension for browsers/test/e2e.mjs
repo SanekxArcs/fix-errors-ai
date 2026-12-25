@@ -434,6 +434,49 @@ scenario('undo: after typing the button goes away and the text stays', async pag
     assert(/Nothing to undo/.test(feedback.text) && /more/.test(typed) && await value(page, selector) === typed, `${feedback.text} / ${await value(page, selector)}`);
   }
 });
+for (const selector of ['#plain-input', '#textarea', '#ce-single']) {
+  scenario(`undo: typing right after the replacement is kept, no undo offered (${selector})`, async page => {
+    let typing;
+    await page.exposeFunction('__typeNow', () => { typing = page.keyboard.press('End').then(() => page.keyboard.type('x')); });
+    // Blocking the page inside the replacement's own input event queues the keys, so
+    // they always arrive while the extension waits for the field to settle.
+    await page.evaluate(s => document.querySelector(s).addEventListener('input', () => {
+      window.__typeNow();
+      for (const until = performance.now() + 400; performance.now() < until;);
+    }, { once: true }), selector);
+    const selected = await page.evaluate(s => window.__select(s), selector);
+    const mark = await toastMark(page);
+    command(page, 'fix_selected');
+    const feedback = await waitForFeedback(page, mark);
+    await typing;
+    const typed = await value(page, selector);
+    assert(feedback.type === 'success' && typed === `${mockFix(selected)}x`, `${feedback.type}: ${feedback.text} / ${typed}`);
+    assert(await undoButton(page).count() === 0, 'Undo offered over newer typing');
+    const undoMark = await toastMark(page);
+    command(page, 'undo_last');
+    const undo = await waitForFeedback(page, undoMark);
+    assert(/Nothing to undo/.test(undo.text) && await value(page, selector) === typed, `${undo.text} / ${await value(page, selector)}`);
+  });
+}
+scenario('typing brings back the page\'s own copy of the old text: not reported as applied', async page => {
+  let typing;
+  await page.exposeFunction('__typeNow', () => { typing = page.keyboard.press('End').then(() => page.keyboard.type('x')); });
+  await page.evaluate(() => {
+    const field = document.querySelector('#plain-input');
+    let model = field.value;
+    field.addEventListener('input', event => {
+      if (event.isTrusted) { model += event.data; field.value = model; return; }
+      window.__typeNow();
+      for (const until = performance.now() + 400; performance.now() < until;);
+    });
+  });
+  const selected = await page.evaluate(() => window.__select('#plain-input'));
+  const mark = await toastMark(page);
+  command(page, 'fix_selected');
+  const feedback = await waitForFeedback(page, mark);
+  await typing;
+  assert(feedback.type === 'error' && await value(page, '#plain-input') === `${selected}x`, `${feedback.type}: ${feedback.text} / ${await value(page, '#plain-input')}`);
+});
 scenario('undo: a page script changed the text, so the original is offered to copy', async page => {
   await fixField(page, { selector: '#plain-input' });
   await page.evaluate(() => { document.querySelector('#plain-input').value = 'set by the page'; });
