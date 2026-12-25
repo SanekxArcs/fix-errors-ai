@@ -171,12 +171,15 @@ public sealed partial class AiService
         return $"{template}\n\nText: \"{text}\"";
     }
 
-    private static string StripSurroundingQuotes(string value)
+    /// <summary>Removes quotes the model put around its answer, but not the text's own quotes.</summary>
+    private static string StripSurroundingQuotes(string value, string original)
     {
-        if (value.Length > 1 &&
-            ((value.StartsWith('"') && value.EndsWith('"')) || (value.StartsWith('\'') && value.EndsWith('\''))))
-            return value[1..^1];
-        return value;
+        if (value.Length < 2 || value[0] is not ('"' or '\'') || value[^1] != value[0]) return value;
+        var quote = value[0];
+        var own = original.Trim();
+        if (own.Length > 1 && own[0] == quote && own[^1] == quote) return value;
+        var inner = value[1..^1];
+        return inner.Contains(quote) ? value : inner;
     }
 
     private static async Task<JsonNode?> ReadJsonAsync(HttpResponseMessage response, CancellationToken ct)
@@ -258,7 +261,7 @@ public sealed partial class AiService
     private Task<AiResult> CallGeminiAsync(string text, string apiKey, string action, string model, CancellationToken ct, string context)
     {
         var prompt = BuildPrompt(action, text, context);
-        return GeminiGenerateAsync(() => new JsonArray(new JsonObject { ["text"] = prompt }), apiKey, model, ct);
+        return GeminiGenerateAsync(() => new JsonArray(new JsonObject { ["text"] = prompt }), apiKey, model, ct, text);
     }
 
     /// <summary>The marker Gemini is asked to return for a recording without speech.</summary>
@@ -293,7 +296,7 @@ public sealed partial class AiService
             var result = await GeminiGenerateAsync(() => new JsonArray(
                 new JsonObject { ["text"] = prompt },
                 new JsonObject { ["inline_data"] = new JsonObject { ["mime_type"] = "audio/wav", ["data"] = audio } }),
-                settings.GeminiApiKey.Trim(), model, attempt.Token);
+                settings.GeminiApiKey.Trim(), model, attempt.Token, original: "");
             return result.Text.Contains(NoSpeech) ? result with { Text = "" } : result;
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
@@ -302,7 +305,7 @@ public sealed partial class AiService
         }
     }
 
-    private async Task<AiResult> GeminiGenerateAsync(Func<JsonArray> parts, string apiKey, string model, CancellationToken ct)
+    private async Task<AiResult> GeminiGenerateAsync(Func<JsonArray> parts, string apiKey, string model, CancellationToken ct, string original)
     {
         if (!ModelNamePattern().IsMatch(model)) throw new InvalidOperationException("Choose a valid Gemini model.");
         var quotaKey = ModelLimiter.Key("gemini", model);
@@ -352,8 +355,14 @@ public sealed partial class AiService
         }
         var result = answer.ToString().Trim();
         if (result.Length == 0) throw new InvalidOperationException(EmptyGeminiReason(data, candidate));
+        // An answer that was cut short would replace the text with a part of it.
+        var finish = candidate?["finishReason"]?.ToString();
+        if (finish == "MAX_TOKENS")
+            throw new InvalidOperationException("The answer was cut off at the output limit, so it was not used. Use a shorter input, raise the output limit in Settings → Model limits, or try another model.");
+        if (finish is not (null or "" or "STOP" or "FINISH_REASON_UNSPECIFIED"))
+            throw new InvalidOperationException($"Gemini stopped before the end of the answer ({finish}), so it was not used.");
         var usage = data?["usageMetadata"];
-        return new AiResult(StripSurroundingQuotes(result), new TokenUsage
+        return new AiResult(StripSurroundingQuotes(result, original), new TokenUsage
         {
             Input = (long?)usage?["promptTokenCount"],
             Output = (long?)usage?["candidatesTokenCount"],
@@ -400,12 +409,16 @@ public sealed partial class AiService
             var choice = (data?["choices"] as JsonArray)?.FirstOrDefault();
             // Reasoning models may prefix their answer with a <think> block.
             var answer = ThinkBlock().Replace(choice?["message"]?["content"]?.ToString() ?? "", "").Trim();
+            var cutOff = choice?["finish_reason"]?.ToString() == "length";
             if (answer.Length == 0)
-                throw new InvalidOperationException(choice?["finish_reason"]?.ToString() == "length"
+                throw new InvalidOperationException(cutOff
                     ? "LM Studio stopped at its output limit before writing an answer. Raise the model's output limit or shorten the text."
                     : "LM Studio returned an empty answer. Check that a model is loaded.");
+            // A <think> block that was never closed is all reasoning and no answer.
+            if (cutOff || answer.StartsWith("<think>", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("LM Studio's answer was cut off, so it was not used. Raise the model's output limit or shorten the text.");
             var usage = data?["usage"];
-            return new AiResult(StripSurroundingQuotes(answer), new TokenUsage
+            return new AiResult(StripSurroundingQuotes(answer, text), new TokenUsage
             {
                 Input = (long?)usage?["prompt_tokens"],
                 Output = (long?)usage?["completion_tokens"],

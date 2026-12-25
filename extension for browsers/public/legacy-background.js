@@ -735,13 +735,13 @@ async function processTextWithAI(originalText, tab, action, context = "", modelO
   }
 }
 
-function stripSurroundingQuotes(str) {
-  if (str.length > 1 &&
-      ((str.startsWith('"') && str.endsWith('"')) ||
-       (str.startsWith("'") && str.endsWith("'")))) {
-    return str.slice(1, -1);
-  }
-  return str;
+// Removes quotes the model put around its answer, but not the text's own quotes.
+function stripSurroundingQuotes(str, original) {
+  const quote = str[0];
+  const quoted = text => text.length > 1 && text.startsWith(quote) && text.endsWith(quote);
+  if ((quote !== '"' && quote !== "'") || !quoted(str) || quoted(original.trim())) return str;
+  const inner = str.slice(1, -1);
+  return inner.includes(quote) ? str : inner;
 }
 
 function configuredFallback(settings) {
@@ -895,13 +895,17 @@ async function callGeminiAI(text, apiKey, action, primaryModel = DEFAULT_GEMINI_
       // Thinking models can return thought parts; only the answer parts are text to paste.
       const aiResponseText = (candidate?.content?.parts || []).filter(part => !part.thought && typeof part.text === "string").map(part => part.text).join("");
       if (!aiResponseText.trim()) throw new Error(emptyGeminiReason(data, candidate));
+      // An answer that was cut short would replace the text with a part of it.
+      const finish = candidate.finishReason;
+      if (finish === "MAX_TOKENS") throw new Error("The answer was cut off at the output limit, so it was not used. Shorten the text, raise the output limit in Settings → Model limits, or try another model.");
+      if (finish && finish !== "STOP" && finish !== "FINISH_REASON_UNSPECIFIED") throw new Error(`Gemini stopped before the end of the answer (${finish}), so it was not used.`);
       const usage = data.usageMetadata || {};
       const tokens = {
         input: usage.promptTokenCount ?? null,
         output: usage.candidatesTokenCount ?? null,
         total: usage.totalTokenCount ?? null
       };
-      return { text: stripSurroundingQuotes(aiResponseText.trim()), tokens };
+      return { text: stripSurroundingQuotes(aiResponseText.trim(), text), tokens };
     } catch (error) {
       // A cancel is not a model failure — don't burn the fallback model on it.
       if (isAbortError(error)) throw error;
@@ -947,15 +951,18 @@ async function callLMStudioAI(text, baseUrl, model, action, signal = null, conte
 
   const data = await response.json();
   // Reasoning models may prefix their answer with a <think> block.
-  const aiResponseText = (data.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/gi, "");
-  if (!aiResponseText.trim()) throw new Error(data.choices?.[0]?.finish_reason === "length"
+  const aiResponseText = (data.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  const cutOff = data.choices?.[0]?.finish_reason === "length";
+  if (!aiResponseText) throw new Error(cutOff
     ? "LM Studio stopped at its output limit before writing an answer. Raise the model's output limit or shorten the text."
     : "LM Studio returned an empty answer. Check that a model is loaded.");
+  // A <think> block that was never closed is all reasoning and no answer.
+  if (cutOff || /^<think>/i.test(aiResponseText)) throw new Error("LM Studio's answer was cut off, so it was not used. Raise the model's output limit or shorten the text.");
   const usage = data.usage || {};
   const tokens = {
     input: usage.prompt_tokens ?? null,
     output: usage.completion_tokens ?? null,
     total: usage.total_tokens ?? null
   };
-  return { text: stripSurroundingQuotes(aiResponseText.trim()), tokens };
+  return { text: stripSurroundingQuotes(aiResponseText, text), tokens };
 }

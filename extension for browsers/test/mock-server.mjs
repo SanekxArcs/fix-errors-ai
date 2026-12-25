@@ -19,7 +19,7 @@ function extractText(prompt) {
   return prompt.slice(start + marker.length, prompt.lastIndexOf('"'));
 }
 
-const MODES = ['ok', 'slow', 'hang', 'error500', 'overloaded', 'ratelimit', 'empty', 'think', 'maxTokens', 'drop'];
+const MODES = ['ok', 'slow', 'hang', 'error500', 'overloaded', 'ratelimit', 'empty', 'think', 'maxTokens', 'cutOff', 'safety', 'thinkOpen', 'drop'];
 
 export async function startMockServer(port = 0) {
   const state = { mode: 'ok', delayMs: 3000, requests: [] };
@@ -45,13 +45,16 @@ export async function startMockServer(port = 0) {
     let answer = mockFix(text);
     if (state.mode === 'empty' || state.mode === 'maxTokens') answer = '';
     if (state.mode === 'think') answer = `<think>The user wants typo fixes.</think>\n${answer}`;
+    if (state.mode === 'thinkOpen') answer = '<think>The user wants typo';
+    // Partial answers. "safety" cuts only Gemini's, so a fallback to LM Studio succeeds.
+    if (state.mode === 'cutOff' || (state.mode === 'safety' && provider === 'gemini')) answer = answer.slice(0, 8);
     if (provider === 'gemini') {
       return json(200, {
-        candidates: [{ content: { parts: answer ? [{ text: answer }] : [] }, finishReason: state.mode === 'maxTokens' ? 'MAX_TOKENS' : 'STOP' }],
+        candidates: [{ content: { parts: answer ? [{ text: answer }] : [] }, finishReason: { maxTokens: 'MAX_TOKENS', cutOff: 'MAX_TOKENS', safety: 'SAFETY' }[state.mode] ?? 'STOP' }],
         usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 }
       });
     }
-    json(200, { choices: [{ message: { role: 'assistant', content: answer } }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } });
+    json(200, { choices: [{ message: { role: 'assistant', content: answer }, ...(state.mode === 'cutOff' ? { finish_reason: 'length' } : {}) }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } });
   }
 
   const server = createServer(async (req, res) => {

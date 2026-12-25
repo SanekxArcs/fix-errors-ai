@@ -58,4 +58,15 @@ context.chrome.tabs.sendMessage = async () => { throw new Error('Tab closed'); }
 assert.equal((await vm.runInContext('applyGeneratedText(1, "typo", "fixed")', context)).replaced, false);
 context.chrome.tabs.sendMessage = async () => ({ replaced: true });
 assert.equal((await vm.runInContext('applyGeneratedText(1, "typo", "fixed")', context)).replaced, true);
+
+// Only quotes the model added are removed.
+vm.runInContext(background.slice(background.indexOf('function stripSurroundingQuotes'), background.indexOf('function configuredFallback')), context);
+for (const [answer, original, expected] of [
+  ['"The cat."', 'teh cat', 'The cat.'],
+  ["'The cat.'", 'teh cat', 'The cat.'],
+  ['"The cat."', ' "teh cat"\n', '"The cat."'],
+  ['"Yes" or "No"', 'yes or no', '"Yes" or "No"'],
+  ['"', 'x', '"'],
+  ['', 'x', '']
+]) assert.equal(context.stripSurroundingQuotes(answer, original), expected);
 console.log('Replacement regression checks passed.');

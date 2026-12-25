@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using FixErrors.Core;
 using Xunit;
 
@@ -303,6 +304,59 @@ public class AiServiceTests
         Assert.Equal(15, result.Tokens.Total);
         Assert.Contains("Fix the typos and grammar", sentPrompt);
         Assert.DoesNotContain("key=", string.Join("\n", handler.Requests));
+    }
+
+    // Answers both providers with the same text; the finish reason is left out when null.
+    private static AiService Answering(AppStore store, string text, string? geminiFinish = null, string? lmStudioFinish = null)
+    {
+        var content = JsonSerializer.Serialize(text);
+        var handler = new FakeHandler((request, _) => request.RequestUri!.ToString().Contains("localhost:1234")
+            ? Json($$"""{"choices":[{"message":{"content":{{content}}},"finish_reason":{{JsonSerializer.Serialize(lmStudioFinish)}}}]}""")
+            : Gemini(request, $$"""{"candidates":[{"content":{"parts":[{"text":{{content}}}]},"finishReason":{{JsonSerializer.Serialize(geminiFinish)}}}]}"""));
+        return new AiService(store, new ModelLimiter(store), new HttpClient(handler));
+    }
+
+    [Theory]
+    [InlineData("gemini", "I will recei", "MAX_TOKENS", "cut off")]
+    [InlineData("gemini", "I will recei", "SAFETY", "SAFETY")]
+    [InlineData("lmstudio", "I will recei", "length", "cut off")]
+    [InlineData("lmstudio", "<Think>The user wants", null, "cut off")]
+    public async Task PartialAnswerIsAnError(string provider, string answer, string? finish, string expected)
+    {
+        using var fixture = new StoreFixture();
+        fixture.Store.Settings.AiProvider = provider;
+        fixture.Store.Settings.GeminiApiKey = "key";
+        var ai = Answering(fixture.Store, answer, finish, finish);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => ai.CallConfiguredAsync("I will recieve it", "fixGrammar", default));
+        Assert.Contains(expected, error.Message);
+        if (provider == "gemini")
+            await Assert.ThrowsAsync<InvalidOperationException>(() => ai.TranscribeAsync([1], true, default));
+    }
+
+    [Fact]
+    public async Task PartialAnswerRunsTheFallback()
+    {
+        using var fixture = new StoreFixture();
+        fixture.Store.Settings.GeminiApiKey = "key";
+        fixture.Store.Settings.FallbackProvider = "lmstudio";
+        var ai = Answering(fixture.Store, "Answer", "MAX_TOKENS", "stop");
+        AiTarget? usedFallback = null;
+        Assert.Equal("Answer", (await ai.CallConfiguredAsync("text", "fixGrammar", default, onFallback: target => usedFallback = target)).Text);
+        Assert.Equal("lmstudio", usedFallback?.Provider);
+    }
+
+    [Theory]
+    [InlineData("teh cat", "\"The cat.\"", "The cat.")]
+    [InlineData(" \"teh cat\"\n", "\"The cat.\"", "\"The cat.\"")]
+    [InlineData("yes or no", "\"Yes\" or \"No\"", "\"Yes\" or \"No\"")]
+    public async Task OnlyAddedQuotesAreRemoved(string original, string answer, string expected)
+    {
+        using var fixture = new StoreFixture();
+        fixture.Store.Settings.GeminiApiKey = "key";
+        var ai = Answering(fixture.Store, answer, "STOP", "stop");
+        Assert.Equal(expected, (await ai.CallConfiguredAsync(original, "fixGrammar", default)).Text);
+        fixture.Store.Settings.AiProvider = "lmstudio";
+        Assert.Equal(expected, (await ai.CallConfiguredAsync(original, "fixGrammar", default)).Text);
     }
 
     [Fact]

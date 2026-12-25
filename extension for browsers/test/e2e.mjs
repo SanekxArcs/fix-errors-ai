@@ -266,6 +266,19 @@ scenario('reasoning model <think> block is not pasted', async page => {
   await fixField(page, { selector: '#plain-input' });
   assert(!/think/.test(await value(page, '#plain-input')), 'Pasted the <think> block');
 }, { mode: 'think' });
+async function keepsOriginal(page, reason) {
+  const { feedback, before, after } = await fixField(page, { selector: '#plain-input', expectType: 'error' });
+  assert(reason.test(feedback.text) && after === before, `${feedback.text} → ${after}`);
+}
+scenario('answer cut off at the output limit is not pasted', page => keepsOriginal(page, /cut off/), { mode: 'cutOff' });
+scenario('unclosed <think> block is not pasted', page => keepsOriginal(page, /cut off/), { mode: 'thinkOpen' });
+async function keepsQuotes(page) {
+  for (const text of ['"teh cat"', '"Yes" or "teh end"']) {
+    await page.locator('#plain-input').fill(text);
+    await fixField(page, { selector: '#plain-input' });
+  }
+}
+scenario('quotes in the selection are kept', keepsQuotes);
 scenario('user edits the field while waiting: result not forced in', async page => {
   await page.evaluate(() => window.__select('#edited-input'));
   const mark = await toastMark(page);
@@ -553,6 +566,12 @@ scenario('Gemini: output budget exhausted explains why', async page => {
   const feedback = await waitForFeedback(page, mark);
   assert(feedback.type === 'error' && /MAX_TOKENS|output|budget|limit/i.test(feedback.text), `${feedback.type}: ${feedback.text}`);
 }, { settings: GEMINI, gemini: true, mode: 'maxTokens' });
+scenario('Gemini: answer cut off at the output limit is not pasted', page => keepsOriginal(page, /cut off/), { settings: GEMINI, gemini: true, mode: 'cutOff' });
+scenario('Gemini: answer stopped by a filter is not pasted', page => keepsOriginal(page, /SAFETY/), { settings: GEMINI, gemini: true, mode: 'safety' });
+scenario('Gemini: partial answer runs the LM Studio fallback', page => fixField(page, { selector: '#plain-input' }), {
+  settings: { ...GEMINI, fallbackProvider: 'lmstudio', fallbackLmStudioUrl: 'MOCK', fallbackLmStudioModel: 'mock' }, gemini: true, mode: 'safety'
+});
+scenario('Gemini: quotes in the selection are kept', keepsQuotes, { settings: GEMINI, gemini: true });
 scenario('Gemini: never answers times out', async page => {
   await page.evaluate(() => window.__select('#plain-input'));
   const mark = await toastMark(page);
