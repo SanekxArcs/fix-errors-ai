@@ -84,6 +84,8 @@ internal static class SelectionService
         var target = Win32.GetForegroundWindow();
         await ReleaseModifiersAsync();
         var previous = ClipboardText.Snapshot();
+        // Read after the snapshot: formats rendered on demand for it change the number too.
+        var sequence = Win32.GetClipboardSequenceNumber();
         var usedSelectAll = false;
         var text = await CopyAsync();
         if (string.IsNullOrEmpty(text) && autoSelectAll)
@@ -94,7 +96,8 @@ internal static class SelectionService
             usedSelectAll = true;
         }
         // Put the user's own clipboard back (pictures and files too); the selection was only borrowed.
-        if (text != null && previous is { Count: > 0 }) ClipboardText.Restore(previous);
+        // Copying a selected file or picture gives no text but replaces the clipboard all the same.
+        if (Win32.GetClipboardSequenceNumber() != sequence && previous is { Count: > 0 }) ClipboardText.Restore(previous);
         return new Captured(text ?? "", target, usedSelectAll);
     }
 
