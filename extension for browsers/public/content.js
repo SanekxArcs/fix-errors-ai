@@ -459,6 +459,7 @@ if (!window.lbxFixErrorsInjected) {
     style.id = "lbx-ai-keyframes";
     style.textContent = "@keyframes lbx-spin{to{transform:rotate(360deg)}}" +
       `[data-lbx-ui] :focus-visible{outline:2px solid ${UI.ring}!important;outline-offset:2px!important}` +
+      `[data-lbx-ui] textarea::placeholder{color:${UI.mutedFg}!important;opacity:1!important}` +
       `[data-lbx-ui] button:disabled{opacity:${UI.disabledOpacity}!important;cursor:default!important}` +
       `@media (prefers-reduced-motion: reduce){${REDUCED_MOTION("[data-lbx-ui],[data-lbx-ui] *")}}`;
     (document.head || document.documentElement).appendChild(style);
