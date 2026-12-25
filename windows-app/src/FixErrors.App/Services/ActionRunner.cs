@@ -129,38 +129,15 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
         await DispatchAsync(captured, choice);
     }
 
-    // The user's own action list. Names like "Translate → Polish" that share the
-    // part before the arrow are folded into one submenu.
     private List<MenuEntry> BuildActionMenu()
     {
+        // In a menu "&" marks the next letter as a shortcut.
         static string Escape(string text) => text.Replace("&", "&&");
-        var settings = store.Settings;
-        var actions = settings.ActionList();
-        (string Group, string Name)? Split(ActionDef action)
-        {
-            var label = settings.ActionLabel(action.Id);
-            var at = label.IndexOf(" → ", StringComparison.Ordinal);
-            return at > 0 && at + 3 < label.Length ? (label[..at], label[(at + 3)..]) : null;
-        }
-        var groupSizes = actions.Select(Split).Where(part => part != null).GroupBy(part => part!.Value.Group)
-            .ToDictionary(group => group.Key, group => group.Count());
-
         var menu = new List<MenuEntry> { new("Review before applying…", "review"), MenuEntry.Separator };
-        var done = new HashSet<string>();
-        foreach (var action in actions)
+        foreach (var item in store.Settings.ActionMenu())
         {
-            var part = Split(action);
-            if (part is { } grouped && groupSizes[grouped.Group] > 1)
-            {
-                if (!done.Add(grouped.Group)) continue;
-                menu.Add(new MenuEntry(Escape(grouped.Group), Children: actions
-                    .Select(other => (Action: other, Part: Split(other)))
-                    .Where(item => item.Part?.Group == grouped.Group)
-                    .Select(item => new MenuEntry(Escape(item.Part!.Value.Name), item.Action.Id)).ToList()));
-                continue;
-            }
-            var label = settings.ActionLabel(action.Id);
-            menu.Add(new MenuEntry(Escape(action.Id == Catalog.ReplyAssist ? label + "…" : label), action.Id));
+            var title = item.Id == Catalog.ReplyAssist ? item.Title + "…" : item.Title;
+            menu.Add(new MenuEntry(Escape(title), item.Id, item.Children?.Select(child => new MenuEntry(Escape(child.Title), child.Id)).ToList()));
         }
         return menu;
     }

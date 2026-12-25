@@ -256,6 +256,19 @@ public class ActionListTests
     }
 
     [Fact]
+    public void MenuFoldsNamesThatShareTheirBeginning()
+    {
+        string[] labels = ["Tone → Casual", "R&D", "Translate → Polish", "Tone → Formal", "Solo → One", " → odd", "Odd → ", "A→B", "A→C", " "];
+        var settings = new Settings { Actions = labels.Select((label, i) => new ActionDef { Id = $"a{i}", Label = label, Prompt = "x" }).ToList() };
+        var menu = settings.ActionMenu();
+        // Members of a group need not be neighbours; the submenu sits where the first one is.
+        Assert.Equal(["Tone", "R&D", "Translate → Polish", "Solo → One", " → odd", "Odd → ", "A→B", "A→C", "Untitled action"], menu.Select(item => item.Title));
+        Assert.Equal([null, "a1", "a2", "a4", "a5", "a6", "a7", "a8", "a9"], menu.Select(item => item.Id));
+        Assert.Equal([new ActionMenuItem("Casual", "a0"), new ActionMenuItem("Formal", "a3")], menu[0].Children);
+        Assert.All(menu.Skip(1), item => Assert.Null(item.Children));
+    }
+
+    [Fact]
     public void OwnListSurvivesSaving()
     {
         using var fixture = new StoreFixture();

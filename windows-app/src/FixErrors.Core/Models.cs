@@ -98,6 +98,9 @@ public sealed class ActionDef
     public string Prompt { get; set; } = "";
 }
 
+/// <summary>An action in a menu, or a submenu when it has children.</summary>
+public sealed record ActionMenuItem(string Title, string? Id = null, IReadOnlyList<ActionMenuItem>? Children = null);
+
 public sealed class Settings
 {
     public string AiProvider { get; set; } = "gemini";
@@ -203,6 +206,33 @@ public sealed class Settings
         var action = FindAction(id);
         if (action == null) return "Deleted action";
         return string.IsNullOrWhiteSpace(action.Label) ? "Untitled action" : action.Label;
+    }
+
+    /// <summary>
+    /// The action list for a menu. Names like "Translate → Polish" that share the
+    /// part before the arrow are folded into one submenu.
+    /// </summary>
+    public IReadOnlyList<ActionMenuItem> ActionMenu()
+    {
+        const string arrow = " → ";
+        var actions = ActionList().Select(action =>
+        {
+            var label = ActionLabel(action.Id);
+            var at = label.IndexOf(arrow, StringComparison.Ordinal);
+            var split = at > 0 && at + arrow.Length < label.Length;
+            return (action.Id, Label: label, Group: split ? label[..at] : null, Name: split ? label[(at + arrow.Length)..] : label);
+        }).ToList();
+
+        var menu = new List<ActionMenuItem>();
+        var done = new HashSet<string>();
+        foreach (var action in actions)
+        {
+            var group = action.Group == null ? [] : actions.Where(other => other.Group == action.Group).ToList();
+            if (group.Count < 2) menu.Add(new ActionMenuItem(action.Label, action.Id));
+            else if (done.Add(action.Group!))
+                menu.Add(new ActionMenuItem(action.Group!, Children: group.Select(item => new ActionMenuItem(item.Name, item.Id)).ToList()));
+        }
+        return menu;
     }
 
     public string PromptFor(string action)
