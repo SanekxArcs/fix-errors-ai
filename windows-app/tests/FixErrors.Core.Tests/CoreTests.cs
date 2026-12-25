@@ -146,6 +146,41 @@ public class StoreTests
     }
 
     [Fact]
+    public void WaitsForAFileHeldByAnotherProgram()
+    {
+        using var fixture = new StoreFixture();
+        fixture.Store.Settings.GeminiApiKey = "secret-key-123";
+        fixture.Store.SaveSettings();
+        var held = new FileStream(Path.Combine(fixture.Dir, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None);
+        var release = new Thread(() => { Thread.Sleep(60); held.Dispose(); });
+        release.Start();
+        var loaded = new AppStore(fixture.Dir);
+        release.Join();
+        Assert.Equal("secret-key-123", loaded.Settings.GeminiApiKey);
+    }
+
+    [Theory]
+    [InlineData(FileShare.None)]
+    [InlineData(FileShare.Delete)]
+    public void AFileThatStaysHeldIsNotLost(FileShare share)
+    {
+        using var fixture = new StoreFixture();
+        fixture.Store.AddHistoryEntry(Entry(1));
+        var path = Path.Combine(fixture.Dir, "history.json");
+        var before = File.ReadAllText(path);
+        AppStore loaded;
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, share)) loaded = new AppStore(fixture.Dir);
+        Assert.Empty(loaded.GetHistory());
+        // Left in place, so the next start finds it again.
+        Assert.Equal(before, File.ReadAllText(path));
+
+        loaded.AddHistoryEntry(Entry(2));
+        loaded.AddHistoryEntry(Entry(3));
+        Assert.Equal(before, File.ReadAllText(Assert.Single(Directory.GetFiles(fixture.Dir, "history.json.unread-*"))));
+        Assert.Equal(2, new AppStore(fixture.Dir).GetHistory().Count);
+    }
+
+    [Fact]
     public void OldEditsFoldIntoLifetimeStats()
     {
         using var fixture = new StoreFixture();

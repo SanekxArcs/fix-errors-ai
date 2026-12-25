@@ -34,6 +34,8 @@ public sealed class AppStore
 
     private readonly object _gate = new();
     private readonly string _dir;
+    // Files that exist but could not be loaded; Save sets them aside instead of overwriting them.
+    private readonly HashSet<string> _unread = new();
     private HistoryFile _history;
     private MistakesFile _mistakes;
     private Dictionary<string, ModelUsageRecord> _usage;
@@ -71,15 +73,24 @@ public sealed class AppStore
     {
         var path = Path.Combine(_dir, name);
         if (!File.Exists(path)) return null;
-        try
+        for (var attempt = 0; ; attempt++)
         {
-            return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json);
-        }
-        catch (Exception)
-        {
-            // Keep the unreadable file for the user instead of silently overwriting it.
-            try { File.Move(path, path + ".corrupt", true); } catch { }
-            return null;
+            try
+            {
+                return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // Held by another program (antivirus, backup): the file itself is fine, so leave it in place.
+                if (attempt == 5) { _unread.Add(name); return null; }
+                Thread.Sleep(20 * (attempt + 1));
+            }
+            catch (Exception)
+            {
+                // Keep the unreadable file for the user instead of silently overwriting it.
+                try { File.Move(path, path + ".corrupt", true); } catch { _unread.Add(name); }
+                return null;
+            }
         }
     }
 
@@ -93,6 +104,12 @@ public sealed class AppStore
         {
             try
             {
+                if (_unread.Contains(name))
+                {
+                    // A name of its own, so an earlier copy is never replaced.
+                    if (File.Exists(path)) File.Move(path, $"{path}.unread-{DateTime.Now:yyyyMMdd-HHmmssfff}");
+                    _unread.Remove(name);
+                }
                 File.Move(temp, path, true);
                 return;
             }
