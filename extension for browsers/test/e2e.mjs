@@ -207,13 +207,15 @@ scenario('Alt+Shift+F with auto-select on a multi-paragraph editor', async page 
 }, { settings: { autoSelectAll: true } });
 
 // ── Feedback and failure handling ──────────────────────────────────────────
-scenario('nothing selected explains why', async page => {
-  await page.evaluate(() => { const el = document.getElementById('plain-input'); el.focus(); el.setSelectionRange(2, 2); });
-  const mark = await toastMark(page);
-  command(page, 'fix_selected');
-  const feedback = await waitForFeedback(page, mark, { timeout: 3000 });
-  assert(feedback.type === 'error' && /Nothing selected/.test(feedback.text), feedback.text);
-});
+for (const name of ['fix_selected', 'fix_grammar', 'ai_prompt']) {
+  scenario(`nothing selected explains why (${name})`, async page => {
+    await page.evaluate(() => { const el = document.getElementById('plain-input'); el.focus(); el.setSelectionRange(2, 2); });
+    const mark = await toastMark(page);
+    command(page, name);
+    const feedback = await waitForFeedback(page, mark, { timeout: 3000 });
+    assert(feedback.type === 'error' && /Nothing selected/.test(feedback.text), feedback.text);
+  });
+}
 scenario('slow AI (5s): progress shown immediately, then applied', async page => {
   await page.evaluate(() => window.__select('#plain-input'));
   const mark = await toastMark(page);

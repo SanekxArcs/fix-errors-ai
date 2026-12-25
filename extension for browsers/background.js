@@ -302,33 +302,18 @@ async function handleCommand(command) {
     }
     if (command !== "open_refine") await notifyTab(tab.id, { action: "dismissReview" });
     const frameId = await focusedFrameId(tab.id);
-    if (command === "fix_grammar") {
-      const { autoSelectAll = false } = await chrome.storage.local.get("autoSelectAll");
-      const response = await readSelection(tab.id, frameId, autoSelectAll);
-      if (response.text?.trim()) {
-        await processTextWithAI(response.text, tab, "fixGrammar", "", null, response, frameId);
-      } else {
-        warnNothingToFix(tab, autoSelectAll, response);
-      }
-    } else if (command === "fix_selected") {
-      // Always use only the manually selected text, ignoring autoSelectAll setting
-      const response = await readSelection(tab.id, frameId, false);
-      if (response.text?.trim()) {
-        await processTextWithAI(response.text, tab, "fixGrammar", "", null, response, frameId);
-      } else {
-        warnNothingToFix(tab, false, response);
-      }
+    // Only fix_grammar follows the auto-select setting; the others use the text selected by hand.
+    const { autoSelectAll = false } = command === "fix_grammar" ? await chrome.storage.local.get("autoSelectAll") : {};
+    const selection = await readSelection(tab.id, frameId, autoSelectAll);
+    if (command === "open_refine") {
+      await openReview(tab, selection, "fixGrammar");
+    } else if (!selection.text?.trim()) {
+      warnNothingToFix(tab, autoSelectAll, selection);
     } else if (command === "ai_prompt") {
-      const response = await readSelection(tab.id, frameId, false);
-      if (response.text?.trim()) {
-        await chrome.storage.session.set({ [`replyAssist:${tab.id}`]: { frameId } });
-        await notifyTab(tab.id, { action: "showReplyAssistModal", selectedText: response.text });
-      } else {
-        warnNothingToFix(tab, false, response);
-      }
-    } else if (command === "open_refine") {
-      const response = await readSelection(tab.id, frameId, false);
-      await openReview(tab, response, "fixGrammar");
+      await chrome.storage.session.set({ [`replyAssist:${tab.id}`]: { frameId } });
+      await notifyTab(tab.id, { action: "showReplyAssistModal", selectedText: selection.text });
+    } else {
+      await processTextWithAI(selection.text, tab, "fixGrammar", "", null, selection, frameId);
     }
     await chrome.storage.local.remove("lastShortcutError");
     chrome.action.setTitle({ title: "Fix Errors AI" });
