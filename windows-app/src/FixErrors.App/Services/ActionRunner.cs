@@ -41,6 +41,16 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
         _job?.Cancel.Cancel();
     }
 
+    /// <summary>A new change replaces an unfinished request, so its answer is not pasted next to it; the old one stays quiet.</summary>
+    private void SupersedeJob()
+    {
+        if (_job is not { } job) return;
+        _job = null;
+        host.SetCancelHotkey(false);
+        job.Superseded = true;
+        job.Cancel.Cancel();
+    }
+
     // ── Shortcuts ───────────────────────────────────────────────────────────
 
     public async Task HandleHotkeyAsync(string id)
@@ -231,14 +241,14 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
         {
             var converted = Translit.Convert(original);
             if (converted == original) { Toast.Show(ToastKind.Info, "Nothing to change", "This text does not look typed in the wrong layout.", 5000); return; }
+            SupersedeJob();
             var translitPaste = await SelectionService.PasteAsync(captured.Target, converted);
             Record(original, converted, action, new TextRun(converted, null, 0), translitPaste.Applied, translitPaste.Error);
             ShowOutcome(translitPaste, captured.Target, original, converted, "Layout fixed");
             return;
         }
 
-        // A new request replaces an unfinished one; the old one stays quiet.
-        if (_job != null) { _job.Superseded = true; _job.Cancel.Cancel(); }
+        SupersedeJob();
         var job = new Job();
         _job = job;
         host.SetCancelHotkey(true);

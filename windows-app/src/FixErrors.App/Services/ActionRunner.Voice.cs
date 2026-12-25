@@ -157,7 +157,7 @@ internal sealed partial class ActionRunner : IVoiceParts
 
     private async Task FinishRecordingAsync()
     {
-        if (_job != null) { _job.Superseded = true; _job.Cancel.Cancel(); }
+        SupersedeJob();
         var job = new Job { Voice = true };
         _job = job;
         host.SetCancelHotkey(true);
