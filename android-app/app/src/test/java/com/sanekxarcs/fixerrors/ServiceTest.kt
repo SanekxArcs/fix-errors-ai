@@ -528,9 +528,13 @@ class ServiceTest {
         waitUntil("the error") { "Try again" in messages() }
         // Buttons make the message higher, so it keeps more distance.
         assertEquals(2000 - dp(190), messageWindow("Error: ").y)
-        tap("Try again")
-        // The message of the new attempt is not the one that was closed.
-        assertFalse("Try again" in messages())
-        assertTrue(messages().any { it.startsWith("Waiting for") })
+        // The new attempt gets a server that never answers: a refused one can fail before the check below.
+        ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { server ->
+            Store.settings = Store.settings.copy(lmStudioUrl = "http://127.0.0.1:${server.localPort}")
+            tap("Try again")
+            // The message of the new attempt is not the one that was closed.
+            assertFalse("Try again" in messages())
+            assertTrue(messages().any { it.startsWith("Waiting for") })
+        }
     }
 }
