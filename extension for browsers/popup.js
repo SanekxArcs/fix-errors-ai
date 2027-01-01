@@ -806,6 +806,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const voiceOptions = document.getElementById("voice-input-options");
   const voiceLanguageSelect = document.getElementById("voiceLanguage");
   const voiceCleanupCheckbox = document.getElementById("voiceAiCleanup");
+  const voiceSilenceSelect = document.getElementById("voiceSilenceMs");
   const voiceExtraRow = document.getElementById("voiceExtraLanguages");
   let voiceExtraLanguages = [];
   const voiceError = document.getElementById("voice-input-error");
@@ -863,13 +864,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   async function loadVoiceSettings() {
-    const { voiceInputEnabled = false, voiceLanguage = "", voiceExtraLanguages: extras = [], voiceAiCleanup = true } =
-      await chrome.storage.local.get(["voiceInputEnabled", "voiceLanguage", "voiceExtraLanguages", "voiceAiCleanup"]);
+    const { voiceInputEnabled = false, voiceLanguage = "", voiceExtraLanguages: extras = [], voiceAiCleanup = true, voiceSilenceMs = 0 } =
+      await chrome.storage.local.get(["voiceInputEnabled", "voiceLanguage", "voiceExtraLanguages", "voiceAiCleanup", "voiceSilenceMs"]);
     // The setting only counts while the site access it needs is still granted.
     const granted = await chrome.permissions.contains({ origins: VOICE_INPUT_ORIGINS });
     voiceEnabledCheckbox.checked = voiceInputEnabled && granted;
     voiceLanguageSelect.value = globalThis.LBX_VOICE_LOOK.mainLanguage(voiceLanguage, browserLanguages);
     voiceCleanupCheckbox.checked = voiceAiCleanup !== false;
+    voiceSilenceSelect.value = String(voiceSilenceMs);
+    if (!voiceSilenceSelect.value) voiceSilenceSelect.value = "0";
     voiceExtraLanguages = Array.isArray(extras) ? extras.filter(globalThis.LBX_VOICE_LOOK.isSupported) : [];
     renderVoiceExtraLanguages();
     voiceOptions.hidden = !voiceEnabledCheckbox.checked;
@@ -903,6 +906,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   voiceLanguageSelect.addEventListener("change", async () => {
     renderVoiceExtraLanguages();
     await chrome.storage.local.set({ voiceLanguage: voiceLanguageSelect.value, voiceExtraLanguages });
+    flashSaved();
+  });
+
+  voiceSilenceSelect.addEventListener("change", async () => {
+    await chrome.storage.local.set({ voiceSilenceMs: Number(voiceSilenceSelect.value) });
     flashSaved();
   });
 

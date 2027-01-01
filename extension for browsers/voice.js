@@ -39,8 +39,8 @@
     spinner: '<svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>'
   };
 
-  let settings = { enabled: false, language: "", extraLanguages: [], cleanup: true, look: LOOK.normalize() };
-  const SETTING_KEYS = ["voiceInputEnabled", "voiceLanguage", "voiceExtraLanguages", "voiceAiCleanup", ...Object.values(LOOK.STORAGE_KEYS)];
+  let settings = { enabled: false, language: "", extraLanguages: [], cleanup: true, silenceMs: 0, look: LOOK.normalize() };
+  const SETTING_KEYS = ["voiceInputEnabled", "voiceLanguage", "voiceExtraLanguages", "voiceAiCleanup", "voiceSilenceMs", ...Object.values(LOOK.STORAGE_KEYS)];
   let field = null;          // the focused field the button belongs to
   let host = null, shadow = null, dial = null, button = null, segments = [], bubble = null, bubbleText = null, bubbleHint = null, bubbleActions = null;
   let state = "idle";        // idle | listening | processing
@@ -62,6 +62,7 @@
       // Only languages dictation still offers (English was dropped).
       extraLanguages: Array.isArray(values.voiceExtraLanguages) ? values.voiceExtraLanguages.filter(LOOK.isSupported) : [],
       cleanup: values.voiceAiCleanup !== false,
+      silenceMs: Number(values.voiceSilenceMs) || 0,  // 0: only the user ends a dictation
       look: LOOK.normalize(values)
     };
     // The main language already has the mic button; don't offer it twice.
@@ -604,7 +605,7 @@
     }
     state = "listening";
     renderButton();
-    showBubble(listeningMessage(current), { hint: "Click the mic to finish · Esc to cancel" });
+    showBubble(listeningMessage(current), { hint: listeningHint() });
   }
 
   // One recognizer run for the session. Throws when the browser refuses to start.
@@ -629,6 +630,7 @@
         else interim += result[0].transcript;
       }
       current.interimText = interim;
+      restartSilenceTimer(current);
       renderTranscript(current);
     };
     // What the recognizer got this far, to explain an empty result.
@@ -676,13 +678,32 @@
     }, 6000);
   }
 
+  // Words keep arriving while the user speaks, so no new ones for the chosen
+  // time means they went quiet. Waits for the first words; if none come, the
+  // browser ends the run itself.
+  function restartSilenceTimer(current) {
+    const heard = (current.finalText + current.interimText).replace(/\s+/g, " ").trim().toLowerCase();
+    // The same words again, now marked final, are not new speech.
+    if (!heard || heard === current.heardText) return;
+    current.heardText = heard;
+    clearTimeout(current.silenceTimer);
+    if (!settings.silenceMs) return;
+    current.silenceTimer = setTimeout(() => {
+      if (session === current && state === "listening") stopListening();
+    }, settings.silenceMs);
+  }
+
+  function listeningHint() {
+    return `${settings.silenceMs ? `Stops after ${settings.silenceMs / 1000} s of silence · ` : ""}Click the mic to finish · Esc to cancel`;
+  }
+
   function renderTranscript(current) {
     const finalNode = document.createTextNode(current.finalText);
     const interimNode = document.createElement("span");
     interimNode.className = "interim";
     interimNode.textContent = current.interimText;
     const hasText = (current.finalText + current.interimText).trim();
-    showBubble(hasText ? [finalNode, interimNode] : listeningMessage(current), { hint: "Click the mic to finish · Esc to cancel" });
+    showBubble(hasText ? [finalNode, interimNode] : listeningMessage(current), { hint: listeningHint() });
   }
 
   function listeningMessage(current) {
