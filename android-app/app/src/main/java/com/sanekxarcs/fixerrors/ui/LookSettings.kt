@@ -32,6 +32,7 @@ import com.sanekxarcs.fixerrors.data.Store
 import com.sanekxarcs.fixerrors.service.FixAccessibilityService
 import com.sanekxarcs.fixerrors.service.Look
 import com.sanekxarcs.fixerrors.service.VoiceRecorder
+import com.sanekxarcs.fixerrors.voice.VoiceEngines
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,10 +63,10 @@ private val ICONS = listOf(
 )
 
 private val MIC_SIDES = listOf(
-    Option("bottom", "Below the button"),
-    Option("top", "Above the button"),
-    Option("left", "Left of the button"),
-    Option("right", "Right of the button"),
+    Option("left", "Left"),
+    Option("right", "Right"),
+    Option("top", "Top"),
+    Option("bottom", "Bottom"),
 )
 private val VERTICAL_SIDES = setOf("bottom", "top")
 
@@ -120,7 +121,7 @@ fun ButtonLookSection(settings: Settings, update: (Settings) -> Unit) {
             if (it == "custom" && !Look.customIconFile(context).exists()) pick() else update(settings.copy(bubbleIcon = it))
         })
         if (settings.voiceEnabled) {
-            Dropdown("Microphone", MIC_SIDES, settings.micSide, { update(settings.copy(micSide = it)) })
+            ButtonGroup("Microphone position", MIC_SIDES, settings.micSide, { update(settings.copy(micSide = it)) })
             Muted("Goes to the opposite side when there is no room on the screen.")
         }
         SwitchRow("Stick to the edge", settings.bubbleSnap, { update(settings.copy(bubbleSnap = it)) }, "Moves to the nearer side of the screen when you let go.")
@@ -266,6 +267,8 @@ private fun ColorField(label: String, value: String, placeholder: String, onChan
     }
 }
 
+private val SILENCES = Settings.VOICE_SILENCES_MS.map { Option(it.toString(), if (it == 0) "Off" else "After ${silenceLabel(it)} of silence") }
+
 @Composable
 fun VoiceSection(settings: Settings, update: (Settings) -> Unit) {
     val context = LocalContext.current
@@ -285,21 +288,26 @@ fun VoiceSection(settings: Settings, update: (Settings) -> Unit) {
             },
             "Appears next to the floating button. Choose the side under “Button look”.",
         )
+        VoiceEngineSettings(settings, update)
+        val local = VoiceEngines.get(settings.voiceEngine).isLocal
         SwitchRow(
             "Fix grammar and punctuation",
             settings.voiceFixGrammar,
             { update(settings.copy(voiceFixGrammar = it)) },
-            "Also leaves out filler words and false starts. Off: written down word for word.",
+            if (local) "The text (not the recording) goes to your AI provider. Off, or without a connection: typed word for word."
+            else "Also leaves out filler words and false starts. Off: written down word for word.",
         )
+        Dropdown("Stop by itself", SILENCES, settings.voiceSilenceMs.toString(), { update(settings.copy(voiceSilenceMs = it.toInt())) })
+        Muted("When you started with a tap: once you stop speaking for this long, the text is written down. While you hold the microphone, only letting go ends it.")
         Muted(
             "Hold the microphone and speak, then let go — or tap it once to start and again to finish. " +
-                "The recording is sent to Gemini (${settings.geminiModel.ifBlank { DEFAULT_GEMINI_MODEL }}) with your API key, " +
+                (if (local) "The recording stays on this phone: it is " else "The recording is sent to Gemini (${settings.geminiModel.ifBlank { DEFAULT_GEMINI_MODEL }}) with your API key, ") +
                 "written down and typed at the cursor. Up to ${VoiceRecorder.MAX_SECONDS / 60} minutes at a time. " +
                 "A tap on either button while it is working cancels."
         )
-        if (settings.geminiApiKey.isBlank()) {
+        if (!local && settings.geminiApiKey.isBlank()) {
             Text(
-                "Voice input needs a Gemini API key, also when LM Studio is your provider.",
+                "Gemini needs an API key, also when LM Studio is your provider. The offline models do not.",
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
             )

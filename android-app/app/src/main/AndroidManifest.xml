@@ -53,6 +53,13 @@
             </intent-filter>
         </activity>
 
+        <!-- The last dictation written down by every speech recognition engine. -->
+        <activity
+            android:name=".ui.VoiceCompareActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="" />
+
         <!-- Two entries in the text selection menu of other apps. -->
         <activity-alias
             android:name=".FixNowAlias"

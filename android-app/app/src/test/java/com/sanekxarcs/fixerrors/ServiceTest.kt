@@ -35,6 +35,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowAudioRecord
 import org.robolectric.shadows.ShadowWindowManagerImpl
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -442,6 +443,59 @@ class ServiceTest {
             waitUntil("the normal button") { button()!!.contentDescription.contains("Tap to fix") }
             assertEquals("teh cat", field.text.toString())
         }
+    }
+
+    // ── The microphone ───────────────────────────────────────────────────────
+
+    /** A microphone that hears two seconds of speech, or nothing, and then silence. It runs faster than real time. */
+    private fun microphone(speech: Boolean) {
+        shadowOf(service.application).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        var heard = 0
+        ShadowAudioRecord.setSource(object : ShadowAudioRecord.AudioRecordSource {
+            override fun readInByteArray(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int, isBlocking: Boolean): Int {
+                Thread.sleep(2)
+                for (i in 0 until sizeInBytes) audioData[offsetInBytes + i] = if (speech && heard < 64_000 && i % 4 == 1) 0x20 else 0
+                heard += sizeInBytes
+                return sizeInBytes
+            }
+        })
+    }
+
+    /** Presses the microphone, for long enough to count as holding or not. */
+    private fun pressMicrophone(letGo: Boolean) {
+        focus = field("")
+        event()
+        val mic = views().first { it.contentDescription?.startsWith("Voice input") == true }
+        touch(mic, MotionEvent.ACTION_DOWN)
+        if (letGo) touch(mic, MotionEvent.ACTION_UP)
+    }
+
+    @Test
+    fun silenceEndsATappedRecording() {
+        Store.settings = Settings(voiceEnabled = true, voiceSilenceMs = 1000)
+        microphone(speech = true)
+        pressMicrophone(letGo = true)
+        assertTrue(messages().any { "ends after 1 s of silence" in it })
+        // There is no API key, so writing it down fails. That it was tried is enough.
+        waitUntil("the recording ended") { messages().any { it.startsWith("Could not write down") } }
+    }
+
+    @Test
+    fun recordingWithoutSpeechIsDropped() {
+        Store.settings = Settings(voiceEnabled = true, voiceSilenceMs = 1000)
+        microphone(speech = false)
+        pressMicrophone(letGo = true)
+        waitUntil("the recording was dropped") { "No speech was heard." in messages() }
+    }
+
+    @Test
+    fun silenceDoesNotEndAHeldRecording() {
+        Store.settings = Settings(voiceEnabled = true, voiceSilenceMs = 1000)
+        microphone(speech = true)
+        pressMicrophone(letGo = false)
+        Thread.sleep(300)
+        pass(300)
+        assertTrue(messages().any { "release when you are done" in it })
     }
 
     // ── The message ──────────────────────────────────────────────────────────

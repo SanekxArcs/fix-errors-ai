@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -32,8 +33,8 @@ android {
         applicationId = "com.sanekxarcs.fixerrors"
         minSdk = 26
         targetSdk = 34
-        versionCode = tagVersion?.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch } ?: 10701
-        versionName = tagVersion?.let { (major, minor, patch) -> "$major.$minor.$patch" } ?: "1.7.1"
+        versionCode = tagVersion?.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch } ?: 10800
+        versionName = tagVersion?.let { (major, minor, patch) -> "$major.$minor.$patch" } ?: "1.8.0"
     }
 
     signingConfigs {
@@ -54,6 +55,9 @@ android {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
+
+    // TinyASR is GPL, so its library is only in builds made with it: see tinyasr-jni/README.md.
+    sourceSets["main"].jniLibs.directories.add(rootProject.file("tinyasr-jni/out").path)
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -91,7 +95,42 @@ android {
     }
 }
 
+// The offline speech recognition is big, so it is packed for 64-bit phones only (and for the
+// emulator in debug builds). The app itself still runs on the others.
+androidComponents.onVariants { variant ->
+    val without = listOf("armeabi-v7a", "x86") + if (variant.buildType == "release") listOf("x86_64") else emptyList()
+    for (abi in without) for (library in listOf("libsherpa-onnx-*", "libonnxruntime", "libtinyasr_jni")) {
+        variant.packaging.jniLibs.excludes.add("lib/$abi/$library.so")
+    }
+    // For C and C++ programs; the app uses the JNI library.
+    variant.packaging.jniLibs.excludes.addAll("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
+}
+
+val sherpaOnnx = "com.k2fsa:sherpa-onnx:2.0.4@aar"
+val sherpaOnnxSha256 = "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc"
+val checkSherpaOnnx = tasks.register("checkSherpaOnnx") {
+    description = "Makes sure the downloaded speech recognition library is the one this app was tested with."
+    val library = files(configurations.detachedConfiguration(project.dependencies.create(sherpaOnnx)))
+    val expected = sherpaOnnxSha256
+    inputs.files(library)
+    doLast {
+        val digest = MessageDigest.getInstance("SHA-256")
+        library.singleFile.inputStream().use { input ->
+            val buffer = ByteArray(1 shl 16)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        check(actual == expected) { "sherpa-onnx has an unexpected checksum: $actual" }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkSherpaOnnx) }
+
 dependencies {
+    implementation(sherpaOnnx)
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")

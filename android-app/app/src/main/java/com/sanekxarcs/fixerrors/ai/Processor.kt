@@ -51,6 +51,7 @@ object Processor {
         applyError: String?,
         tokens: Tokens?,
         responseTimeMs: Long,
+        voiceEngine: String? = null,
     ) {
         val entry =
             HistoryEntry(
@@ -62,6 +63,7 @@ object Processor {
                 applyError = applyError,
                 tokens = tokens,
                 responseTimeMs = responseTimeMs,
+                voiceEngine = voiceEngine,
             )
         try {
             Store.addHistoryEntry(entry)

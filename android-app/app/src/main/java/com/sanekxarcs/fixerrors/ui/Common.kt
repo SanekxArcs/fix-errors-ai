@@ -97,6 +97,25 @@ fun Dropdown(
     }
 }
 
+/** All choices side by side, for a few with short names. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ButtonGroup(label: String, options: List<Option>, selected: String, onSelect: (String) -> Unit) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(bottom = 4.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = option.value == selected,
+                    onClick = { onSelect(option.value) },
+                    shape = SegmentedButtonDefaults.itemShape(index, options.size, RoundedCornerShape(10.dp)),
+                    icon = {},
+                ) { Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
+    }
+}
+
 @Composable
 fun SectionHeader(title: String, subtitle: String = "") {
     Column(Modifier.padding(top = 8.dp, bottom = 2.dp)) {
@@ -201,6 +220,9 @@ fun formatDuration(totalMs: Long): String {
     val seconds = Math.round(totalSeconds % 60)
     return "${minutes}m ${seconds}s"
 }
+
+/** 1500 as "1.5 s", 2000 as "2 s". */
+fun silenceLabel(ms: Int): String = if (ms % 1000 == 0) "${ms / 1000} s" else "${ms / 1000.0} s"
 
 /** "Just now" / "5 min ago" / "2 h ago" / "Yesterday" / short date. */
 fun formatRelativeTime(iso: String, now: Instant = Instant.now()): String {

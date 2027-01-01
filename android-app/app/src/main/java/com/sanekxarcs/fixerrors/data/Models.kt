@@ -7,6 +7,7 @@ import com.sanekxarcs.fixerrors.core.DEFAULT_LM_STUDIO_URL
 import com.sanekxarcs.fixerrors.core.DEFAULT_REQUEST_TIMEOUT_SECONDS
 import com.sanekxarcs.fixerrors.core.MistakeItem
 import com.sanekxarcs.fixerrors.core.Mistakes
+import com.sanekxarcs.fixerrors.voice.VoiceEngines
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -58,6 +59,12 @@ data class Settings(
     // Dictation with the microphone button.
     val voiceEnabled: Boolean = false,
     val voiceFixGrammar: Boolean = true,
+    /** An id from voice/VoiceEngines.kt. */
+    val voiceEngine: String = VoiceEngines.GEMINI,
+    /** The spoken language, for an engine that has to be told. */
+    val voiceLanguage: String = "uk",
+    /** A tapped recording ends by itself after this much silence; 0 turns that off. */
+    val voiceSilenceMs: Int = 0,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("aiProvider", aiProvider)
@@ -92,12 +99,16 @@ data class Settings(
         .put("toastSeconds", toastSeconds)
         .put("voiceEnabled", voiceEnabled)
         .put("voiceFixGrammar", voiceFixGrammar)
+        .put("voiceEngine", voiceEngine)
+        .put("voiceLanguage", voiceLanguage)
+        .put("voiceSilenceMs", voiceSilenceMs)
 
     companion object {
         val BUBBLE_SIZES = 32..96
         val BUBBLE_OPACITIES = 20..100
         val TOAST_TEXT_SIZES = 11..24
         val TOAST_SECONDS = 1..15
+        val VOICE_SILENCES_MS = listOf(0, 1000, 1500, 2000, 3000, 5000, 10_000)
 
         fun fromJson(json: JSONObject): Settings {
             val defaults = Settings()
@@ -134,6 +145,9 @@ data class Settings(
                 toastSeconds = json.optInt("toastSeconds", defaults.toastSeconds).coerceIn(TOAST_SECONDS),
                 voiceEnabled = json.optBoolean("voiceEnabled", defaults.voiceEnabled),
                 voiceFixGrammar = json.optBoolean("voiceFixGrammar", defaults.voiceFixGrammar),
+                voiceEngine = json.optString("voiceEngine", defaults.voiceEngine),
+                voiceLanguage = json.optString("voiceLanguage", defaults.voiceLanguage),
+                voiceSilenceMs = json.optInt("voiceSilenceMs", defaults.voiceSilenceMs).takeIf { it in VOICE_SILENCES_MS } ?: defaults.voiceSilenceMs,
             )
         }
     }
@@ -163,6 +177,8 @@ class HistoryEntry(
     val applyError: String?,
     val tokens: Tokens?,
     val responseTimeMs: Long,
+    /** What wrote a dictation down; null for everything else. */
+    val voiceEngine: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("timestamp", timestamp)
@@ -173,6 +189,7 @@ class HistoryEntry(
         .put("applyError", applyError ?: JSONObject.NULL)
         .put("tokens", tokens?.toJson() ?: JSONObject.NULL)
         .put("responseTimeMs", responseTimeMs)
+        .apply { if (voiceEngine != null) put("voiceEngine", voiceEngine) }
 
     companion object {
         fun fromJson(json: JSONObject): HistoryEntry = HistoryEntry(
@@ -184,6 +201,7 @@ class HistoryEntry(
             applyError = if (json.isNull("applyError")) null else json.optString("applyError"),
             tokens = Tokens.fromJson(json.optJSONObject("tokens")),
             responseTimeMs = json.optLong("responseTimeMs", 0),
+            voiceEngine = json.optString("voiceEngine").ifEmpty { null },
         )
     }
 }

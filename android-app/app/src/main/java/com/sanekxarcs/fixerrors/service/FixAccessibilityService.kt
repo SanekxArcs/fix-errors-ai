@@ -48,6 +48,11 @@ import com.sanekxarcs.fixerrors.data.Settings
 import com.sanekxarcs.fixerrors.data.Store
 import com.sanekxarcs.fixerrors.data.Tokens
 import com.sanekxarcs.fixerrors.ui.ActionsActivity
+import com.sanekxarcs.fixerrors.ui.VoiceCompareActivity
+import com.sanekxarcs.fixerrors.ui.silenceLabel
+import com.sanekxarcs.fixerrors.voice.Spoken
+import com.sanekxarcs.fixerrors.voice.Voice
+import com.sanekxarcs.fixerrors.voice.VoiceEngines
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -69,7 +74,7 @@ import kotlin.math.abs
  * watched or logged while you type.
  *
  * With voice input on, a microphone button sits next to it: what you say while
- * it is held is written down by Gemini and typed at the cursor.
+ * it is held is written down by the chosen engine and typed at the cursor.
  */
 class FixAccessibilityService : AccessibilityService() {
 
@@ -632,7 +637,7 @@ class FixAccessibilityService : AccessibilityService() {
                     if (!ignore && recorder.isRecording) {
                         // Held: release ends it. A short tap keeps recording until the next tap.
                         if (finishOnUp || event.eventTime - downAt >= 500) stopAndTranscribe()
-                        else showPill("Listening… tap the microphone again when you are done.", Look.Kind.RECORDING, 0)
+                        else keepRecording()
                     }
                 }
             }
@@ -668,21 +673,62 @@ class FixAccessibilityService : AccessibilityService() {
             showPill("The microphone is not allowed yet. Open Fix Errors AI → Settings → Voice input and turn it on again.", Look.Kind.ERROR, errorMs(7000))
             return
         }
+        val engine = VoiceEngines.get(Store.settings.voiceEngine)
+        if (engine.isLocal && !Voice.isReady(engine)) {
+            showPill("${engine.label} is not ready. Download it in Fix Errors AI → Settings → Voice input, or choose another one there.", Look.Kind.ERROR, errorMs(7000))
+            return
+        }
         // Reaching the length limit ends the recording as if the button was released.
-        val started = recorder.start { handler.post { if (recorder.isRecording) stopAndTranscribe() } }
+        val started = recorder.start(
+            onLimit = { handler.post { if (recorder.isRecording) stopAndTranscribe() } },
+            onSilence = { heard ->
+                handler.post {
+                    if (recorder.isRecording) {
+                        if (heard) stopAndTranscribe() else cancelRecording("No speech was heard.")
+                    }
+                }
+            },
+        )
         if (!started) {
             showPill("Could not start the microphone. Another app may be using it.", Look.Kind.ERROR, errorMs(6000))
             return
         }
         mic?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         setMicRecording(true)
-        showPill("Listening… release when you are done.", Look.Kind.RECORDING, 0)
+        showRecording()
+        Voice.prepare(Store.settings)
     }
 
-    private fun cancelRecording() {
+    /** After a short tap: until the next tap, or until the user goes quiet when that is turned on. */
+    private fun keepRecording() {
+        val pause = Store.settings.voiceSilenceMs
+        recorder.stopAfterSilenceMs = pause
+        showRecording(
+            if (pause > 0) "Listening… ends after ${silenceLabel(pause)} of silence, or when you tap the microphone again."
+            else "Listening… tap the microphone again when you are done.",
+        )
+    }
+
+    /** With an engine that has to be told the language, the message has a button that changes it. */
+    private fun showRecording(message: String = "Listening… release when you are done.") {
+        val settings = Store.settings
+        val actions = if (settings.voiceEngine != VoiceEngines.TINY_ASR) emptyList() else listOf(
+            PillAction(VoiceEngines.language(settings.voiceLanguage).label) {
+                // The language is only needed once the recording ends, so it can still be changed during it.
+                Store.settings = settings.copy(voiceLanguage = VoiceEngines.nextLanguage(settings.voiceLanguage).code)
+                if (recorder.isRecording) {
+                    showRecording(message)
+                    Voice.prepare(Store.settings)
+                }
+            },
+        )
+        showPill(message, Look.Kind.RECORDING, 0, actions)
+    }
+
+    private fun cancelRecording(message: String = "Recording discarded.") {
         recorder.cancel()
         setMicRecording(false)
-        showPill("Recording discarded.", Look.Kind.INFO, 2500)
+        showPill(message, Look.Kind.INFO, 2500)
     }
 
     private fun stopAndTranscribe() {
@@ -695,10 +741,11 @@ class FixAccessibilityService : AccessibilityService() {
         transcribe(wav)
     }
 
-    /** Sends a recording to Gemini and types the text. On failure the recording is kept for "Try again". */
+    /** Writes a recording down and types the text. On failure the recording is kept for "Try again". */
     private fun transcribe(wav: ByteArray) {
         voiceJob?.cancel()
         failedVoice = null
+        Voice.lastRecording = wav
         val settings = Store.settings
         val launched = scope.launch(start = CoroutineStart.LAZY) {
             val mine = coroutineContext[Job]
@@ -707,12 +754,12 @@ class FixAccessibilityService : AccessibilityService() {
             val startedAt = System.currentTimeMillis()
             var writing = false
             try {
-                val result = AiClient.transcribe(wav, settings, settings.voiceFixGrammar)
+                val result = Voice.writeDown(wav, settings)
                 ensureActive()
                 if (result.text.isBlank()) showPill("No speech was heard.", Look.Kind.INFO, 3500)
                 else {
                     writing = true
-                    withContext(NonCancellable) { typeSpoken(result.text, result.tokens, System.currentTimeMillis() - startedAt) }
+                    withContext(NonCancellable) { typeSpoken(result, settings.voiceEngine, System.currentTimeMillis() - startedAt) }
                 }
             } catch (error: CancellationException) {
                 if (voiceJob === mine && !writing) showPill("Cancelled — nothing was typed.", Look.Kind.INFO, 3000)
@@ -740,7 +787,8 @@ class FixAccessibilityService : AccessibilityService() {
     }
 
     /** Puts dictated text at the cursor of the focused field, replacing a selection. */
-    private suspend fun typeSpoken(spoken: String, tokens: Tokens?, responseTimeMs: Long) {
+    private suspend fun typeSpoken(result: Spoken, engine: String, responseTimeMs: Long) {
+        val spoken = result.text
         val node = focusedNode()
         var error: String? = null
         if (node == null || !isTextField(node) || node.isPassword) {
@@ -757,13 +805,19 @@ class FixAccessibilityService : AccessibilityService() {
             error = writeField(node, current, start, end, piece)
             if (error == null) rememberEdit(node, start, current.substring(start, end), piece)
         }
-        Processor.record("", spoken, Actions.VOICE, error == null, error, tokens, responseTimeMs)
+        Processor.record("", spoken, Actions.VOICE, error == null, error, result.tokens, responseTimeMs, VoiceEngines.get(engine).id)
         if (error == null) {
-            showPill("Typed what you said.", Look.Kind.SUCCESS, doneMs(), offerUndo())
+            val note = if (result.problem.isEmpty()) "" else "\nThe grammar was not fixed: ${result.problem}"
+            val compare = if (Voice.canCompare()) listOf(PillAction("Compare", ::openCompare)) else emptyList()
+            showPill("Typed what you said.$note", Look.Kind.SUCCESS, if (note.isEmpty() && compare.isEmpty()) doneMs() else errorMs(9000), offerUndo() + compare)
         } else {
             copyToClipboard(spoken)
             showPill("Not typed: $error The text was copied — paste it where you need it.", Look.Kind.ERROR, errorMs(9000))
         }
+    }
+
+    private fun openCompare() {
+        runCatching { startActivity(Intent(this, VoiceCompareActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     // ── Status message ───────────────────────────────────────────────────────

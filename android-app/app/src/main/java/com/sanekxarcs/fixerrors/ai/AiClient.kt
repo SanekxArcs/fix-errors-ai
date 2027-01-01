@@ -12,6 +12,7 @@ import com.sanekxarcs.fixerrors.data.ModelLimits
 import com.sanekxarcs.fixerrors.data.Settings
 import com.sanekxarcs.fixerrors.data.Store
 import com.sanekxarcs.fixerrors.data.Tokens
+import com.sanekxarcs.fixerrors.voice.VoiceEngines
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -290,6 +291,7 @@ object AiClient {
         if (settings.geminiApiKey.isBlank()) throw Exception("Voice input uses Gemini. Add your Gemini API key in the app settings.")
         val model = settings.geminiModel.ifBlank { DEFAULT_GEMINI_MODEL }
         val prompt = "Write down the speech in this recording, in the language that is spoken. " +
+            VoiceEngines.LANGUAGE_HINT +
             (if (cleanUp) {
                 "Fix the grammar and add punctuation and capital letters. Leave out filler words, false starts and repeated words, " +
                     "but keep the meaning and the speaker's own wording. "

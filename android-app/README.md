@@ -64,7 +64,7 @@ The Android version of [Fix Errors AI](https://github.com/SanekxArcs/fix-errors-
 | Where | How |
 |---|---|
 | **Floating button** | **Tap** fixes spelling and grammar in the field, or only in the selected text. **Hold** opens every action, the review panel and Reply Assist. **Drag** moves the button; drop it on a target at the bottom of the screen to hide it for 15 minutes or in that app. While it is working it shows **✕**: a tap cancels. After a change it shows **↶** for a few seconds: a tap undoes it. |
-| **Microphone button** (beta, off by default) | **Hold** it and speak, then let go, or **tap** once to start and again to finish. Gemini writes down what you said, fixes the grammar, and it is typed at the cursor. |
+| **Microphone button** (beta, off by default) | **Hold** it and speak, then let go, or **tap** once to start and again to finish. After a tap it can also end by itself when you are silent for 1 to 10 seconds (**Settings → Voice input → Stop by itself**). It sits on the side of the button you choose: left, right, top or bottom. What you said is written down by Gemini or an [offline model](#speech-recognition), the grammar is fixed, and it is typed at the cursor. |
 | **Text selection menu** | Select text in any app and pick **Fix grammar (AI)** or **AI Text Tools** next to Copy and Paste. |
 | **Share** | Share text from any app to Fix Errors AI to open it in the review panel. |
 | **Compose tab** | Type or paste text inside the app, pick an action, copy the result. |
@@ -146,11 +146,26 @@ On a phone, `localhost` is the phone itself. Enter the address of the computer t
 
 The floating button does not appear in password fields, and some banking apps block it. A few apps hide their fields from Android: there the button can still appear while the keyboard is open, but it cannot read anything.
 
+## Speech recognition
+
+Choose what writes your speech down in **Settings → Voice input**:
+
+| Engine | Where | Download | Languages |
+| --- | --- | --- | --- |
+| Gemini | Online, with your Gemini API key (also when LM Studio is the provider) | None | Recognised by itself |
+| [TinyASR](https://github.com/dkaraush/tinyasr), used by Telegram | On the phone | 67 MB | Ukrainian, Polish or English: you choose, also while recording |
+| [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA | On the phone: 64-bit, with 6 GB of memory or more | 672 MB | 25 European languages, recognised by itself |
+
+The offline models write down the words as you said them. If grammar fixing is on, the text then goes to your AI provider; without a connection the words are typed as they are. History shows the engine and time of each dictation, and **Compare** writes the last recording down with every engine that is ready.
+
+TinyASR and its models are under GPL-3.0-or-later, so its library is not part of this app or its releases. [`tinyasr-jni`](tinyasr-jni/README.md) says how to add it to your own build. Parakeet is licensed under CC-BY-4.0 and runs with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0).
+
 ## Privacy
 
 - The text of a field is read only when you use the button. Nothing is watched or logged while you type.
 - Text is sent only to the provider you configured: Google Gemini, or your own LM Studio server.
-- With voice input on, the microphone records only between pressing and releasing the microphone button. The recording is kept in memory, sent to Gemini with your key, and not saved.
+- With voice input on, the microphone records only between pressing and releasing the microphone button. The recording goes to Gemini with your key, or stays on the phone when you use an offline model. It is never saved: the last one is kept in memory for **Try again** and **Compare**, and Compare also sends it to Gemini when there is a key.
+- Speech models are downloaded from GitHub and Hugging Face, only when you tap Download.
 - Settings, prompts, history and the mistakes dictionary stay on the phone.
 
 ## Build
@@ -196,6 +211,7 @@ app/src/main/java/com/sanekxarcs/fixerrors/
   core/      Actions and prompts, layout fixer, text diff, mistakes dictionary
   data/      Settings, history and budgets stored on the phone
   ai/        Gemini and LM Studio requests, fallback, timeouts
+  voice/     Speech recognition: the engines, their model downloads, and writing a recording down
   service/   The accessibility service: floating button, microphone, reading and replacing text
   ui/        The app screens and the panel that opens over other apps
 ```

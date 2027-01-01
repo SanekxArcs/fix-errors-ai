@@ -21,6 +21,7 @@ import com.sanekxarcs.fixerrors.core.TextOps.formatNumber
 import com.sanekxarcs.fixerrors.data.HistoryEntry
 import com.sanekxarcs.fixerrors.data.LifetimeStats
 import com.sanekxarcs.fixerrors.data.Store
+import com.sanekxarcs.fixerrors.voice.VoiceEngines
 import kotlinx.coroutines.launch
 
 // The history can hold hundreds of edits; show them a page at a time.
@@ -146,6 +147,7 @@ private fun HistoryCard(entry: HistoryEntry) {
                 Muted(formatRelativeTime(entry.timestamp))
             }
             val meta = buildList {
+                entry.voiceEngine?.let { add(VoiceEngines.get(it).label) }
                 if (entry.responseTimeMs > 0) add(formatDuration(entry.responseTimeMs))
                 entry.tokens?.total?.let { add("${formatNumber(it.toLong())} tokens") }
             }
