@@ -11,11 +11,12 @@ namespace FixErrorsAI.Native;
 ///
 /// Unlike a registered shortcut, a hook sees the trigger go up as well as down, which is
 /// what hold-to-talk needs, and it can watch mouse buttons. The trigger itself is
-/// swallowed so the app in front never sees it. Events Windows marks as injected (the
-/// Ctrl+V this app sends) are ignored. The keyboard hook is only set while voice input
-/// is on; the mouse hook only while the trigger is a mouse button or a trigger is learned.
+/// swallowed so the app in front never sees it. The keys this app sends itself (Ctrl+V) are
+/// ignored; those of mouse and macro tools count, so a mouse button they map to the trigger works.
+/// The keyboard hook is only set while voice input or the layout fix with two spaces is on; the mouse hook only while
+/// the trigger is a mouse button, a trigger is learned or the layout fix is on.
 /// </summary>
-internal sealed class InputHook : IDisposable
+internal sealed partial class InputHook : IDisposable
 {
     private const uint RefreshMessage = Win32.WM_APP + 10;
     private const uint MaskMessage = Win32.WM_APP + 11;
@@ -70,10 +71,14 @@ internal sealed class InputHook : IDisposable
     /// <summary>While a shortcut field has the focus, the trigger is typed into it instead.</summary>
     public void Suspend()
     {
-        lock (_gate) { _suspended = true; UpdateBlocked(); }
+        lock (_gate) { _suspended = true; _typing.Clear(); UpdateBlocked(); }
     }
 
-    private void UpdateBlocked() => _matcher.Blocked = _blocked || _suspended;
+    private void UpdateBlocked()
+    {
+        var blocked = _blocked || _suspended;
+        _matcher.Blocked = blocked;
+    }
 
     /// <summary>A recording runs: Esc cancels it.</summary>
     public void SetRecording(bool recording)
@@ -122,6 +127,7 @@ internal sealed class InputHook : IDisposable
         {
             if (msg.message == RefreshMessage) InstallWanted();
             else if (msg.message == MaskMessage) SendMaskKey();
+            else if (msg.message == RetypeMessage) SendRetype();
             else Win32.DispatchMessageW(ref msg);
         }
         Uninstall(ref _keyboardHook);
@@ -133,8 +139,8 @@ internal sealed class InputHook : IDisposable
         bool keyboard, mouse;
         lock (_gate)
         {
-            keyboard = _learner != null || _matcher.Trigger != null;
-            mouse = _learner != null || _matcher.Trigger is { Main.IsMouse: true };
+            keyboard = _learner != null || _matcher.Trigger != null || _layoutEnabled && !_layoutBlocked;
+            mouse = _learner != null || _matcher.Trigger is { Main.IsMouse: true } || _layoutEnabled && !_layoutBlocked;
         }
         var module = Win32.GetModuleHandleW(null);
         if (keyboard && _keyboardHook == IntPtr.Zero) _keyboardHook = Win32.SetWindowsHookExW(Win32.WH_KEYBOARD_LL, _keyboardProc, module, 0);
@@ -155,7 +161,7 @@ internal sealed class InputHook : IDisposable
         INPUT Key(bool up) => new()
         {
             type = Win32.INPUT_KEYBOARD,
-            U = new InputUnion { ki = new KEYBDINPUT { wVk = MaskKey, dwFlags = up ? Win32.KEYEVENTF_KEYUP : 0 } }
+            U = new InputUnion { ki = new KEYBDINPUT { wVk = MaskKey, dwFlags = up ? Win32.KEYEVENTF_KEYUP : 0, dwExtraInfo = Win32.OwnInput } }
         };
         Win32.SendInput(2, [Key(false), Key(true)], Marshal.SizeOf<INPUT>());
     }
@@ -168,9 +174,11 @@ internal sealed class InputHook : IDisposable
             {
                 var info = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
                 var message = (uint)wParam.ToInt64();
-                if ((info.flags & Win32.LLKHF_INJECTED) == 0 &&
-                    message is Win32.WM_KEYDOWN or Win32.WM_SYSKEYDOWN or Win32.WM_KEYUP or Win32.WM_SYSKEYUP &&
-                    Handle(InputPart.OfKey(info.vkCode), message is Win32.WM_KEYDOWN or Win32.WM_SYSKEYDOWN))
+                var down = message is Win32.WM_KEYDOWN or Win32.WM_SYSKEYDOWN;
+                // The app's own paste changes the text in a way the typed keys do not tell.
+                if (info.dwExtraInfo == Win32.OwnInput) ForgetTyping();
+                else if (info.dwExtraInfo != Win32.OwnRetype && (down || message is Win32.WM_KEYUP or Win32.WM_SYSKEYUP) &&
+                         (Handle(InputPart.OfKey(info.vkCode), down) || FollowTyping(info, down)))
                     return new IntPtr(1);
             }
         }
@@ -187,10 +195,11 @@ internal sealed class InputHook : IDisposable
         {
             var message = (uint)wParam.ToInt64();
             // Mouse moves are by far the most common event: leave them at once.
+            if (code >= 0 && message is Win32.WM_LBUTTONDOWN or Win32.WM_RBUTTONDOWN or Win32.WM_MBUTTONDOWN or Win32.WM_XBUTTONDOWN) ForgetTyping();
             if (code >= 0 && message is Win32.WM_MBUTTONDOWN or Win32.WM_MBUTTONUP or Win32.WM_XBUTTONDOWN or Win32.WM_XBUTTONUP)
             {
                 var info = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
-                if ((info.flags & Win32.LLMHF_INJECTED) == 0)
+                if (info.dwExtraInfo != Win32.OwnInput)
                 {
                     var button = message is Win32.WM_MBUTTONDOWN or Win32.WM_MBUTTONUP ? MouseButton.Middle
                         : (info.mouseData >> 16) == 1 ? MouseButton.X1 : MouseButton.X2;

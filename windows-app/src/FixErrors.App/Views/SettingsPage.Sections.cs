@@ -20,7 +20,7 @@ internal sealed partial class SettingsPage
         _sections =
         [
             new("provider", "AI provider", "Gemini or LM Studio, API key, model, fallback, budgets", "\uE99A", Section_provider),
-            new("general", "General", "Selecting text, starting with Windows, apps where it stays off", "\uE713", Section_general),
+            new("general", "General", "Selecting text, keyboard layout, starting with Windows, apps where it stays off", "\uE713", Section_general),
             new("shortcuts", "Keyboard shortcuts", "Change the keys, or give each action its own", "\uE765", Section_shortcuts),
             new("notifications", "Notifications", "Where the result message shows, its style, size and time", "\uEA8F", Section_notifications),
             new("appearance", "Appearance", "Theme, light or dark", "\uE771", Section_appearance),

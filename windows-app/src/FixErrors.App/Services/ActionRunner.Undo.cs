@@ -67,8 +67,21 @@ internal sealed partial class ActionRunner
         return pressed;
     }
 
+    /// <summary>Types the words two spaces have just fixed again as they were.</summary>
+    internal async Task UndoLayoutFixAsync(TypedLayoutFix typed)
+    {
+        await SelectionService.ReleaseModifiersAsync();
+        App.VoiceHook.Retype(typed with { Fix = typed.Fix.Undo() });
+    }
+
     private async Task UndoLastAsync()
     {
+        // The words two spaces have just fixed: taken back without a message.
+        if (App.VoiceHook.TakeLayoutFix() is { } typed)
+        {
+            await UndoLayoutFixAsync(typed);
+            return;
+        }
         var edit = _lastEdit;
         // The undo shortcut is itself a key press, so an offer withdrawn a moment ago still counts.
         var expired = _undoWithdrawn != 0 && Environment.TickCount64 - _undoWithdrawn > UndoGraceMs;

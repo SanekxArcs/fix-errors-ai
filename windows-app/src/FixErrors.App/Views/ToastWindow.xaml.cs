@@ -44,6 +44,7 @@ internal sealed partial class ToastWindow : Window
         AppWindow.IsShownInSwitchers = false;
         Win32.AddExStyle(_hwnd, Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_TOPMOST);
         Win32.RoundCorners(_hwnd);
+        Win32.RemoveFrame(_hwnd);
         _timer.Tick += (_, _) => Dismiss();
         Card.CloseRequested += Dismiss;
         Card.SizeChanged += (_, _) => Place();
@@ -76,6 +77,8 @@ internal sealed partial class ToastWindow : Window
     {
         Win32.SetWindowDisplayAffinity(_hwnd, private_ ? Win32.WDA_EXCLUDEFROMCAPTURE : Win32.WDA_NONE);
         Card.ShowWave(recording);
+        // The wave changes the height; waiting for SizeChanged would keep the window's old one and cut the buttons off.
+        Place();
     }
 
     public void PushLevel(float level, TimeSpan elapsed) => Card.PushLevel(level, elapsed);
@@ -96,6 +99,8 @@ internal sealed partial class ToastWindow : Window
         // An update stays where the message already is instead of following the pointer.
         if (appearing) Win32.GetCursorPos(out _cursor);
         Card.Show(kind, title, detail, settings, solid: false, buttons);
+        // A message with its own colour fills the window, or the light acrylic shows around its edge.
+        Host.Background = Card.Fill ?? new SolidColorBrush(Microsoft.UI.Colors.Transparent);
 
         if (appearing && _animate) _slide.Restart();
         Place();
@@ -194,8 +199,10 @@ internal sealed partial class ToastWindow : Window
         if (Card.MaxWidth > available) Card.MaxWidth = available;
         Card.Measure(new Windows.Foundation.Size(Card.MaxWidth, double.PositiveInfinity));
         var desired = Card.DesiredSize;
+        // That measure ignored the window. Without a new one the content keeps the size it had in the old window.
+        Card.InvalidateMeasure();
         if (desired.Width < 1 || desired.Height < 1) desired = new Windows.Foundation.Size(320, 64);
-        // A borderless window still keeps a thin frame; without it the text wraps and clips.
+        // Room for a window frame, if there is one; without it the text wraps and clips.
         var width = (int)Math.Ceiling(desired.Width * scale) + Math.Max(0, AppWindow.Size.Width - AppWindow.ClientSize.Width);
         var height = (int)Math.Ceiling(desired.Height * scale) + Math.Max(0, AppWindow.Size.Height - AppWindow.ClientSize.Height);
         var edge = (int)(Margin * scale);

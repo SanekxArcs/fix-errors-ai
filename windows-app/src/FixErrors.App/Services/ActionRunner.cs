@@ -7,14 +7,14 @@ using Microsoft.UI.Xaml;
 namespace FixErrorsAI.Services;
 
 /// <summary>The result of running an action on a piece of text, before it is put anywhere.</summary>
-internal sealed record TextRun(string Text, TokenUsage? Tokens, long ResponseTimeMs);
+internal sealed record TextRun(string Text, TokenUsage? Tokens, long ResponseTimeMs, string? VoiceEngine = null);
 
 /// <summary>
 /// Runs actions on the selection of whatever app is in front: capture the text,
 /// ask the AI, paste the answer back, record the edit and report what happened.
 /// The desktop counterpart of the extension's background worker.
 /// </summary>
-internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWindow host)
+internal sealed partial class ActionRunner(AppStore store, AiService ai, LocalVoice localVoice, HostWindow host)
 {
     private const int RetryWindowMs = 15000;
 
@@ -205,7 +205,8 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
                 Applied = applied,
                 ApplyError = applyError,
                 Tokens = run.Tokens,
-                ResponseTimeMs = run.ResponseTimeMs
+                ResponseTimeMs = run.ResponseTimeMs,
+                VoiceEngine = run.VoiceEngine
             });
         }
         catch (Exception error) { App.Log(error); }
@@ -294,7 +295,7 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
     }
 
     // Say why a result was not applied; the Copy button keeps the result usable.
-    private void ShowOutcome(PasteOutcome paste, IntPtr target, string original, string fixedText, string title, string detail = "")
+    private void ShowOutcome(PasteOutcome paste, IntPtr target, string original, string fixedText, string title, string detail = "", params ToastButton[] more)
     {
         switch (paste.Status)
         {
@@ -305,7 +306,7 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
                     Toast.Show(ToastKind.Success, title, detail, 3000);
                     return;
                 }
-                Toast.Show(ToastKind.Success, title, detail, 5000, new ToastButton(UndoLabel, () => _ = UndoLastAsync()), copy);
+                Toast.Show(ToastKind.Success, title, detail, 5000, [new ToastButton(UndoLabel, () => _ = UndoLastAsync()), copy, .. more]);
                 OfferUndo(target, original);
                 return;
             case PasteStatus.OnClipboard:
@@ -350,6 +351,7 @@ internal sealed partial class ActionRunner(AppStore store, AiService ai, HostWin
         _job?.Cancel.Cancel();
         _review?.Close();
         _replyAssist?.Close();
+        _compare?.Close();
         _toast?.Close();
     }
 }

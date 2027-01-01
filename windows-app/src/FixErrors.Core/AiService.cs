@@ -285,6 +285,7 @@ public sealed partial class AiService
         var model = string.IsNullOrEmpty(settings.GeminiModel) ? Catalog.DefaultGeminiModel : settings.GeminiModel;
         var keep = KeepWords.Instruction(settings.KeepWords);
         var prompt = "Write down the speech in this recording, in the language that is spoken. " +
+                     VoiceEngines.LanguageHint +
                      (cleanUp
                          ? "Fix the grammar and add punctuation and capital letters. Leave out filler words, false starts and repeated words, " +
                            "but keep the meaning and the speaker's own wording. "

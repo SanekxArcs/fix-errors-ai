@@ -25,7 +25,7 @@ internal static class SelectionService
     private static INPUT Key(ushort vk, bool up) => new()
     {
         type = Win32.INPUT_KEYBOARD,
-        U = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? Win32.KEYEVENTF_KEYUP : 0 } }
+        U = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? Win32.KEYEVENTF_KEYUP : 0, dwExtraInfo = Win32.OwnInput } }
     };
 
     private static void Send(params INPUT[] inputs) => Win32.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
@@ -37,7 +37,7 @@ internal static class SelectionService
 
     // A hotkey fires while its modifiers are still held; Ctrl+C sent now would
     // arrive as Ctrl+Alt+Shift+C. Wait for the user to let go.
-    private static async Task ReleaseModifiersAsync()
+    public static async Task ReleaseModifiersAsync()
     {
         if (!Modifiers.Any(IsDown)) return;
         Send(Key(MaskKey, false), Key(MaskKey, true));

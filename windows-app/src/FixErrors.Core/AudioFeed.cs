@@ -11,12 +11,17 @@ public sealed class AudioFeed
     public const int SampleRate = 16000;
     private const int BytesPerSecond = SampleRate * 2;
 
+    // Windows adds noise of one or two steps when it converts a silent signal, so a muted
+    // microphone is not exactly zero. Speech is hundreds of times louder.
+    private const int SilentPeak = 4;
+
     private readonly object _gate = new();
     private readonly byte[] _preroll;
     private readonly int _maxBytes;
     private int _prerollStart, _prerollCount;
     private MemoryStream? _recording;
     private bool _heardSomething;
+    private readonly SilenceDetector _silence = new();
     private float _level;
 
     public AudioFeed(double prerollSeconds = 0.5, int maxSeconds = 120)
@@ -37,6 +42,12 @@ public sealed class AudioFeed
         get { lock (_gate) return _recording != null ? _level : 0; }
     }
 
+    /// <summary>Whether the speaker has been quiet for <paramref name="afterMs"/> in the running recording.</summary>
+    public SilenceVerdict Silence(int afterMs)
+    {
+        lock (_gate) return _recording != null ? _silence.Verdict(afterMs) : SilenceVerdict.Listening;
+    }
+
     /// <summary>Bytes of pre-roll held right now.</summary>
     public int PrerollBytes
     {
@@ -49,13 +60,14 @@ public sealed class AudioFeed
         pcm = pcm[..(pcm.Length & ~1)];
         if (pcm.IsEmpty) return;
         var level = LevelOf(pcm);
-        var nonZero = pcm.IndexOfAnyExcept((byte)0) >= 0;
+        var sound = HasSound(pcm);
         lock (_gate)
         {
             _level = level;
             if (_recording != null)
             {
-                _heardSomething |= nonZero;
+                _heardSomething |= sound;
+                _silence.Write(pcm);
                 var room = _maxBytes - (int)_recording.Length;
                 if (room > 0) _recording.Write(pcm[..Math.Min(room, pcm.Length)]);
                 return;
@@ -98,14 +110,17 @@ public sealed class AudioFeed
             var first = Math.Min(_prerollCount, size - _prerollStart);
             _recording.Write(_preroll, _prerollStart, first);
             _recording.Write(_preroll, 0, _prerollCount - first);
-            _heardSomething = _recording.GetBuffer().AsSpan(0, (int)_recording.Length).IndexOfAnyExcept((byte)0) >= 0;
+            _heardSomething = HasSound(_recording.GetBuffer().AsSpan(0, (int)_recording.Length));
+            _silence.Reset();
+            // A word started together with the trigger counts.
+            _silence.Write(_recording.GetBuffer().AsSpan(0, (int)_recording.Length));
             DropPreroll();
         }
     }
 
     /// <summary>
     /// Ends the recording and returns its samples (empty when none was running).
-    /// <paramref name="silent"/> is true when the microphone sent nothing but zeros,
+    /// <paramref name="silent"/> is true when the microphone sent nothing but silence,
     /// which is what Windows gives when it blocks the microphone.
     /// </summary>
     public byte[] End(out bool silent)
@@ -132,6 +147,13 @@ public sealed class AudioFeed
     {
         _prerollStart = 0;
         _prerollCount = 0;
+    }
+
+    private static bool HasSound(ReadOnlySpan<byte> pcm)
+    {
+        for (var i = 0; i + 1 < pcm.Length; i += 2)
+            if (Math.Abs((int)(short)(pcm[i] | pcm[i + 1] << 8)) > SilentPeak) return true;
+        return false;
     }
 
     public static TimeSpan Duration(int bytes) => TimeSpan.FromSeconds(bytes / (double)BytesPerSecond);

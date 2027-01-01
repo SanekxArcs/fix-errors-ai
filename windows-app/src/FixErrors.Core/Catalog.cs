@@ -18,7 +18,7 @@ public static class Catalog
 
     // How many edits the History page keeps in full. Older ones are folded into the
     // all-time totals; the mistakes dictionary keeps what it learned from them.
-    public const int HistoryLimit = 500;
+    public const int HistoryLimit = 2000;
 
     public const string DefaultLmStudioUrl = "http://localhost:1234";
 
@@ -151,6 +151,30 @@ public static class Catalog
 
     /// <summary>The cancel shortcut is fixed and only registered while a request is running.</summary>
     public const string CancelHotkey = "Alt+Shift+Esc";
+
+    /// <summary>
+    /// Terminals, where Backspace and double spaces mean something else, and password managers:
+    /// the layout fix with two spaces stays out of them.
+    /// </summary>
+    private static readonly HashSet<string> TypingPrivateApps =
+    [
+        "windowsterminal", "openconsole", "conhost", "cmd", "powershell", "pwsh", "mintty", "alacritty", "wezterm-gui", "putty", "kitty", "hyper", "tabby", "wsl",
+        "1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "enpass", "protonpass", "credentialuibroker", "logonui"
+    ];
+
+    public static bool KeepsTypingPrivate(string processName) => TypingPrivateApps.Contains(Settings.AppKey(processName).Replace(" ", ""));
+
+    /// <summary>
+    /// Browsers are put into "Apps where it stays off" to leave the shortcuts to the browser extension.
+    /// The extension has no layout fix with two spaces, so that one goes on working in them.
+    /// </summary>
+    private static readonly HashSet<string> Browsers =
+        ["chrome", "chromium", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "zen", "librewolf", "waterfox"];
+
+    /// <summary>Whether the layout fix with two spaces works in this program.</summary>
+    /// <param name="disabled">The program is in "Apps where it stays off".</param>
+    public static bool FixesLayoutIn(string processName, bool disabled) =>
+        !KeepsTypingPrivate(processName) && (!disabled || Browsers.Contains(Settings.AppKey(processName)));
 
     /// <summary>Main shortcuts: id, label, default accelerator. The first four match the browser extension.</summary>
     public static readonly IReadOnlyList<(string Id, string Label, string Default)> Hotkeys =

@@ -21,6 +21,8 @@ public sealed class HistoryEntry
     public string? ApplyError { get; set; }
     public TokenUsage? Tokens { get; set; }
     public long ResponseTimeMs { get; set; }
+    /// <summary>What wrote a dictation down (<see cref="VoiceEngines"/>). Left out for everything else.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? VoiceEngine { get; set; }
 }
 
 public sealed class LifetimeStats
@@ -119,6 +121,8 @@ public sealed class Settings
 
     /// <summary>When nothing is selected, the main fix shortcut selects the whole focused field first.</summary>
     public bool AutoSelectAll { get; set; }
+    /// <summary>A second space in a row fixes the words before it when they were typed in the wrong layout.</summary>
+    public bool LayoutDoubleSpace { get; set; }
     public int RequestTimeoutSeconds { get; set; } = Catalog.DefaultRequestTimeoutSeconds;
 
     /// <summary>Version 1.0 kept only the edited prompts of a fixed list. Read once to build <see cref="Actions"/>.</summary>
@@ -144,12 +148,19 @@ public sealed class Settings
 
     // Dictation with the voice shortcut.
     public bool VoiceEnabled { get; set; }
+    /// <summary>What writes the speech down: an id from <see cref="VoiceEngines"/>.</summary>
+    public string VoiceEngine { get; set; } = VoiceEngines.Gemini;
+    /// <summary>The spoken language, for an engine that has to be told.</summary>
+    public string VoiceLanguage { get; set; } = "uk";
     public bool VoiceFixGrammar { get; set; } = true;
     /// <summary>Keep the microphone open while voice input is on, so the half second before the trigger is kept.</summary>
     public bool VoiceKeepMicReady { get; set; }
     public bool VoiceEscCancels { get; set; } = true;
     public bool VoiceBeep { get; set; }
     public bool VoiceTrailingSpace { get; set; }
+    /// <summary>A clicked recording ends by itself after this much silence; 0 turns that off.</summary>
+    public int VoiceSilenceMs { get; set; }
+    public static readonly int[] VoiceSilencesMs = [0, 1000, 1500, 2000, 3000, 5000, 10000];
 
     public const int MinToastTextSize = 11, MaxToastTextSize = 24, MinToastSeconds = 1, MaxToastSeconds = 15;
 

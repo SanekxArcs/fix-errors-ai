@@ -47,6 +47,7 @@ internal sealed partial class SettingsPage : UserControl, IRefreshable
         BuildActionHotkeys();
         RenderApps();
         UpdateLook();
+        UpdateLayoutSpace();
         UpdateVoice();
         RenderLimits();
         UpdateHotkeyWarnings();
@@ -77,9 +78,11 @@ internal sealed partial class SettingsPage : UserControl, IRefreshable
         FallbackLmUrlBox.Text = S.FallbackLmStudioUrl;
         FallbackLmModelBox.Text = S.FallbackLmStudioModel;
         AutoSelectSwitch.IsOn = S.AutoSelectAll;
+        LayoutSpaceSwitch.IsOn = S.LayoutDoubleSpace;
         AutoStartSwitch.IsOn = S.AutoStart;
         TimeoutBox.Value = S.RequestTimeoutSeconds;
         UpdateAutoSelectLabel();
+        UpdateLayoutSpace();
         LoadLook();
         LoadVoice();
         _loading = false;
@@ -189,6 +192,24 @@ internal sealed partial class SettingsPage : UserControl, IRefreshable
         CopyKeyButton.Content = "Copied";
         await Task.Delay(1500);
         CopyKeyButton.Content = "Copy";
+    }
+
+    private void UpdateLayoutSpace()
+    {
+        var undo = S.GetHotkey(Catalog.HotkeyUndo);
+        LayoutSpaceRow.Description = !Native.KeyboardLayouts.Installed().HasBoth
+            ? "Needs a Ukrainian and an English keyboard in Windows Settings → Time & language"
+            : "ghbdsn and two spaces become привіт, and the layout changes. " +
+              (undo.Length > 0 ? $"{undo} takes it back. " : "") + "What you type is followed in memory only and never saved";
+    }
+
+    private void LayoutSpace_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        S.LayoutDoubleSpace = LayoutSpaceSwitch.IsOn;
+        App.Store.SaveSettings();
+        App.ApplyHotkeys();
+        App.Main?.FlashSaved();
     }
 
     private void AutoStart_Toggled(object sender, RoutedEventArgs e)

@@ -388,6 +388,20 @@ public class AudioFeedTests
         Assert.True(silent);
     }
 
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(-2, true)]
+    [InlineData(20, false)]
+    [InlineData(-20, false)]
+    public void ConversionNoiseCountsAsSilence(short value, bool expected)
+    {
+        var feed = new AudioFeed();
+        feed.Begin();
+        feed.Write(Samples(1600, value));
+        feed.End(out var silent);
+        Assert.Equal(expected, silent);
+    }
+
     [Fact]
     public void StopsKeepingAtTheLengthLimit()
     {
@@ -395,6 +409,55 @@ public class AudioFeedTests
         feed.Begin();
         for (var i = 0; i < 30; i++) feed.Write(Samples(1600, 5));
         Assert.Equal(32000, feed.End(out _).Length);
+    }
+
+    private static void Hear(AudioFeed feed, int ms, int amplitude)
+    {
+        var random = new Random(1);
+        for (var block = 0; block < ms / 20; block++)
+        {
+            var pcm = new byte[640];
+            for (var i = 0; i < 320; i++) BitConverter.TryWriteBytes(pcm.AsSpan(2 * i), (short)((random.NextDouble() * 2 - 1) * amplitude));
+            feed.Write(pcm);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(30)]
+    [InlineData(600)]
+    public void SilenceEndsARecordingOnlyAfterSpeech(int noise)
+    {
+        var feed = new AudioFeed();
+        feed.Begin();
+        Hear(feed, 3000, noise);
+        Assert.Equal(SilenceVerdict.Listening, feed.Silence(1000));
+        Hear(feed, 1500, 8000);
+        Hear(feed, 800, noise);
+        Assert.Equal(SilenceVerdict.Listening, feed.Silence(1000));
+        Hear(feed, 500, 8000);
+        Assert.Equal(SilenceVerdict.Listening, feed.Silence(1000));
+        Hear(feed, 1100, noise);
+        Assert.Equal(SilenceVerdict.Finished, feed.Silence(1000));
+        Assert.Equal(SilenceVerdict.Listening, feed.Silence(2000));
+        feed.End(out _);
+        Assert.Equal(SilenceVerdict.Listening, feed.Silence(1000));
+    }
+
+    [Fact]
+    public void AClickIsNotSpeech()
+    {
+        var feed = new AudioFeed();
+        feed.Begin();
+        Hear(feed, 1000, 30);
+        Hear(feed, 60, 8000);
+        Hear(feed, 6500, 30);
+        Assert.Equal(SilenceVerdict.Listening, feed.Silence(1000));
+        Hear(feed, 1000, 30);
+        Assert.Equal(SilenceVerdict.NothingHeard, feed.Silence(1000));
+        feed.End(out _);
+        feed.Begin();
+        Assert.Equal(SilenceVerdict.Listening, feed.Silence(1000));
     }
 
     [Fact]

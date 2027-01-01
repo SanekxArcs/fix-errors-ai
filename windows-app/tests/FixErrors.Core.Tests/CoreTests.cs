@@ -13,6 +13,17 @@ public class TranslitTests
     [InlineData("привіт", "ghbdsn")]
     [InlineData("Руддщб цщкдв", "Hello, world")]
     [InlineData("12345 !?", "12345 !?")]
+    // х ї ж є б ю are typed with the punctuation keys of the English layout.
+    [InlineData("[ks,", "хліб")]
+    [InlineData("k.,k.", "люблю")]
+    [InlineData("]] ghbdsn", "її привіт")]
+    [InlineData("'lyscnm {fhrsd", "єдність Харків")]
+    [InlineData("dj;t yt vj;yf", "воже не можна")]
+    [InlineData("lzre.!", "дякую!")]
+    // The same keys as punctuation.
+    [InlineData("ghbdsn, zr cghfdb?", "привіт, як справи?")]
+    [InlineData("(ghbdsn) \"ghbdsn\"", "(привіт) \"привіт\"")]
+    [InlineData("ghbdsn\r\n  zr", "привіт\r\n  як")]
     public void ConvertsBetweenLayouts(string input, string expected) =>
         Assert.Equal(expected, Translit.Convert(input));
 }
@@ -122,7 +133,9 @@ public sealed class StoreFixture : IDisposable
 {
     public string Dir { get; } = Path.Combine(Path.GetTempPath(), "fix-errors-tests-" + Guid.NewGuid().ToString("N"));
     public AppStore Store { get; }
-    public StoreFixture() => Store = new AppStore(Dir);
+    // A small limit: every edit writes the whole file.
+    public const int HistoryLimit = 50;
+    public StoreFixture() => Store = new AppStore(Dir, HistoryLimit);
     public void Dispose() { try { Directory.Delete(Dir, true); } catch { } }
 }
 
@@ -184,18 +197,18 @@ public class StoreTests
     public void OldEditsFoldIntoLifetimeStats()
     {
         using var fixture = new StoreFixture();
-        for (var i = 0; i < Catalog.HistoryLimit + 3; i++) fixture.Store.AddHistoryEntry(Entry(i));
-        Assert.Equal(Catalog.HistoryLimit, fixture.Store.GetHistory().Count);
+        for (var i = 0; i < StoreFixture.HistoryLimit + 3; i++) fixture.Store.AddHistoryEntry(Entry(i));
+        Assert.Equal(StoreFixture.HistoryLimit, fixture.Store.GetHistory().Count);
         var stats = fixture.Store.GetLifetimeStats();
         Assert.Equal(3, stats.Count);
         Assert.Equal(30, stats.TotalTokens);
-        Assert.Equal(Catalog.HistoryLimit + 3, fixture.Store.GetMistakes().Analyzed);
+        Assert.Equal(StoreFixture.HistoryLimit + 3, fixture.Store.GetMistakes().Analyzed);
 
         fixture.Store.ClearHistory();
         Assert.Empty(fixture.Store.GetHistory());
-        Assert.Equal(Catalog.HistoryLimit + 3, fixture.Store.GetLifetimeStats().Count);
+        Assert.Equal(StoreFixture.HistoryLimit + 3, fixture.Store.GetLifetimeStats().Count);
         // Reloading from disk gives the same state.
-        Assert.Equal(Catalog.HistoryLimit + 3, new AppStore(fixture.Dir).GetLifetimeStats().Count);
+        Assert.Equal(StoreFixture.HistoryLimit + 3, new AppStore(fixture.Dir).GetLifetimeStats().Count);
     }
 }
 
@@ -532,6 +545,7 @@ public class AiServiceTests
         Assert.Contains("\"mime_type\":\"audio/wav\"", sent);
         Assert.Contains(Convert.ToBase64String([1, 2, 3]), sent);
         Assert.Contains("Fix the grammar", sent);
+        Assert.Contains("Ukrainian, Polish or English", sent);
         Assert.DoesNotContain("localhost:1234", string.Join("\n", handler.Requests));
 
         await ai.TranscribeAsync([1, 2, 3], cleanUp: false, default);

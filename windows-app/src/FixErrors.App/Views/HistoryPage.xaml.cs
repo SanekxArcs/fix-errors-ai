@@ -149,6 +149,7 @@ internal sealed partial class HistoryPage : UserControl, IRefreshable
         var footer = new Grid();
         var meta = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Ui.Brush("TextFillColorTertiaryBrush"), Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
         var parts = new List<string> { $"{item.ResponseTimeMs / 1000.0:0.00} s" };
+        if (item.VoiceEngine != null) parts.Insert(0, VoiceEngines.Get(item.VoiceEngine).Label);
         if (item.Tokens?.Total is { } total)
         {
             parts.Add($"{total:N0} tokens");
@@ -196,6 +197,30 @@ internal sealed partial class HistoryPage : UserControl, IRefreshable
             DefaultButton = ContentDialogButton.Close
         };
         if (await dialog.ShowAsync() == ContentDialogResult.Primary) App.Store.ClearHistory();
+    }
+
+    private async void Import_Click(object sender, RoutedEventArgs e)
+    {
+        string title, text;
+        ImportButton.IsEnabled = false;
+        try
+        {
+            var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.Downloads };
+            picker.FileTypeFilter.Add(".json");
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, Ui.Handle(App.Main!));
+            var file = await picker.PickSingleFileAsync();
+            if (file == null) return;
+            var result = await Task.Run(() => App.Store.Import(File.ReadAllText(file.Path)));
+            title = result.Added > 0 ? $"{Ui.Plural(result.Added, "edit")} added" : "No new edits";
+            text = result.Known > 0 ? $"{Ui.Plural(result.Known, "edit")} in this file had been added before."
+                : result.Added > 0 ? "The totals and learned mistakes from the file are added too." : "The file has no edits that are not here yet.";
+        }
+        catch (Exception error)
+        {
+            (title, text) = ("Could not import", error.Message);
+        }
+        finally { ImportButton.IsEnabled = true; }
+        await new ContentDialog { XamlRoot = XamlRoot, Title = title, Content = text, CloseButtonText = "OK" }.ShowAsync();
     }
 
     private async void Export_Click(object sender, RoutedEventArgs e) => Notice.Text = await ExportAsync();

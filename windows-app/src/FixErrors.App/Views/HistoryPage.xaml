@@ -11,6 +11,8 @@
                     <TextBlock Style="{StaticResource Muted}" Text="Totals across every edit you've made, and your latest edits." />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                    <Button x:Name="ImportButton" Content="Import" Click="Import_Click"
+                            ToolTipService.ToolTip="Add an export of the browser extension to this history" />
                     <Button x:Name="ExportButton" Content="Export" Click="Export_Click" />
                     <Button x:Name="ClearButton" Content="Clear history" Click="Clear_Click" />
                 </StackPanel>

@@ -288,16 +288,38 @@ public static partial class Learning
             item.Last = timestamp;
             item.Example = correction.Example;
         }
-        if (mistakes.Items.Count > MistakeItemLimit)
-        {
-            // Drop the rarest, then the oldest, leaving some room before the next trim.
-            var keys = mistakes.Items.Keys
-                .OrderBy(k => mistakes.Items[k].Count)
-                .ThenBy(k => mistakes.Items[k].Last ?? "", StringComparer.Ordinal)
-                .ToList();
-            foreach (var key in keys.Take(keys.Count - (int)(MistakeItemLimit * 0.9))) mistakes.Items.Remove(key);
-        }
+        Trim(mistakes);
         return mistakes;
+    }
+
+    private static void Trim(Mistakes mistakes)
+    {
+        if (mistakes.Items.Count <= MistakeItemLimit) return;
+        // Drop the rarest, then the oldest, leaving some room before the next trim.
+        var keys = mistakes.Items.Keys
+            .OrderBy(k => mistakes.Items[k].Count)
+            .ThenBy(k => mistakes.Items[k].Last ?? "", StringComparer.Ordinal)
+            .ToList();
+        foreach (var key in keys.Take(keys.Count - (int)(MistakeItemLimit * 0.9))) mistakes.Items.Remove(key);
+    }
+
+    /// <summary>Adds the counts of another dictionary to this one.</summary>
+    public static void Merge(Mistakes mistakes, Mistakes other)
+    {
+        mistakes.Analyzed += other.Analyzed;
+        foreach (var (kind, count) in other.Totals) mistakes.Totals[kind] = mistakes.Totals.GetValueOrDefault(kind) + count;
+        foreach (var (key, theirs) in other.Items)
+        {
+            if (!mistakes.Items.TryGetValue(key, out var item))
+            {
+                mistakes.Items[key] = theirs;
+                continue;
+            }
+            item.Count += theirs.Count;
+            if (theirs.First != null && (item.First == null || string.CompareOrdinal(theirs.First, item.First) < 0)) item.First = theirs.First;
+            if (string.CompareOrdinal(theirs.Last, item.Last) > 0) (item.Last, item.Example) = (theirs.Last, theirs.Example ?? item.Example);
+        }
+        Trim(mistakes);
     }
 
     public static Mistakes BuildFromHistory(IEnumerable<HistoryEntry> history)

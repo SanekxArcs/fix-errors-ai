@@ -9,7 +9,7 @@ namespace FixErrors.Core;
 /// Everything the app remembers, as JSON files in one folder on this device:
 /// settings, edit history, the mistakes dictionary and model usage counters.
 /// </summary>
-public sealed class AppStore
+public sealed partial class AppStore
 {
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -24,6 +24,8 @@ public sealed class AppStore
     {
         public List<HistoryEntry> History { get; set; } = new();
         public LifetimeStats LifetimeStats { get; set; } = new();
+        /// <summary>Times (Unix ms) of edits that are only in the totals now, so an import does not count them again.</summary>
+        public List<long> Folded { get; set; } = new();
     }
 
     private sealed class MistakesFile
@@ -34,6 +36,7 @@ public sealed class AppStore
 
     private readonly object _gate = new();
     private readonly string _dir;
+    private readonly int _historyLimit;
     // Files that exist but could not be loaded; Save sets them aside instead of overwriting them.
     private readonly HashSet<string> _unread = new();
     private HistoryFile _history;
@@ -56,8 +59,9 @@ public sealed class AppStore
         ? Path.GetFullPath(Environment.GetEnvironmentVariable(DirectoryVariable)!)
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FixErrorsAI");
 
-    public AppStore(string? directory = null)
+    public AppStore(string? directory = null, int historyLimit = Catalog.HistoryLimit)
     {
+        _historyLimit = historyLimit;
         _dir = directory ?? DefaultDirectory;
         System.IO.Directory.CreateDirectory(_dir);
         Settings = Load<Settings>("settings.json") ?? new Settings();
@@ -181,21 +185,31 @@ public sealed class AppStore
             _history.LifetimeStats.Count += 1;
             _history.LifetimeStats.TotalTimeMs += item.ResponseTimeMs;
             _history.LifetimeStats.TotalTokens += item.Tokens?.Total ?? 0;
+            if (TimeOf(item) is { } time) RememberFolded(time);
         }
     }
 
-    // Detailed history only keeps the most recent HistoryLimit entries. Anything
+    private void RememberFolded(long time)
+    {
+        _history.Folded.Add(time);
+        if (_history.Folded.Count > FoldedLimit) _history.Folded.RemoveRange(0, _history.Folded.Count - FoldedLimit);
+    }
+
+    private void FoldOverLimit()
+    {
+        if (_history.History.Count <= _historyLimit) return;
+        Fold(_history.History.Skip(_historyLimit));
+        _history.History.RemoveRange(_historyLimit, _history.History.Count - _historyLimit);
+    }
+
+    // Detailed history only keeps the most recent entries, up to the limit. Anything
     // older is folded into the lifetime stats so aggregate totals survive forever.
     public void AddHistoryEntry(HistoryEntry entry)
     {
         lock (_gate)
         {
             _history.History.Insert(0, entry);
-            if (_history.History.Count > Catalog.HistoryLimit)
-            {
-                Fold(_history.History.Skip(Catalog.HistoryLimit));
-                _history.History.RemoveRange(Catalog.HistoryLimit, _history.History.Count - Catalog.HistoryLimit);
-            }
+            FoldOverLimit();
             Save("history.json", _history);
             // The mistakes dictionary is a bonus; a failure there must not lose the edit.
             try { Learn(entry); } catch (Exception) { }

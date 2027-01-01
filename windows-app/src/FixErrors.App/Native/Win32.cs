@@ -116,12 +116,21 @@ internal struct INPUT
     public InputUnion U;
 }
 
+[StructLayout(LayoutKind.Sequential)]
+internal struct GUITHREADINFO
+{
+    public uint cbSize, flags;
+    public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret;
+    public RECT rcCaret;
+}
+
 internal static class Win32
 {
     public const uint WM_DESTROY = 0x0002, WM_NULL = 0x0000, WM_HOTKEY = 0x0312, WM_APP = 0x8000;
     public const uint WM_LBUTTONUP = 0x0202, WM_RBUTTONUP = 0x0205, WM_CONTEXTMENU = 0x007B;
     public const uint MOD_NOREPEAT = 0x4000;
-    public const int GWL_EXSTYLE = -20;
+    public const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
+    private const long WS_CAPTION = 0x00C00000, WS_THICKFRAME = 0x00040000;
     public const long WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOPMOST = 0x8;
     public const uint WS_POPUP = 0x80000000;
     public const uint MF_STRING = 0x0, MF_GRAYED = 0x1, MF_POPUP = 0x10, MF_SEPARATOR = 0x800;
@@ -134,7 +143,7 @@ internal static class Win32
     public const uint INPUT_KEYBOARD = 1, KEYEVENTF_KEYUP = 0x2;
     public const uint CF_UNICODETEXT = 13, GMEM_MOVEABLE = 0x2;
     public const int SW_HIDE = 0, SW_SHOWNOACTIVATE = 4;
-    public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, SWP_FRAMECHANGED = 0x20;
+    public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_FRAMECHANGED = 0x20;
     public static readonly IntPtr HWND_TOPMOST = new(-1);
     public const ushort VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_MENU = 0x12, VK_LWIN = 0x5B, VK_RWIN = 0x5C, VK_INSERT = 0x2D;
 
@@ -215,6 +224,16 @@ internal static class Win32
         DwmSetWindowAttribute(hWnd, 33, ref round, sizeof(int));
     }
 
+    /// <summary>Takes away the thin light frame that Windows keeps around a window without a border.</summary>
+    public static void RemoveFrame(IntPtr hWnd)
+    {
+        var none = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
+        DwmSetWindowAttribute(hWnd, 34, ref none, sizeof(int)); // DWMWA_BORDER_COLOR
+        var style = GetWindowLongPtr(hWnd, GWL_STYLE).ToInt64();
+        SetWindowLongPtr(hWnd, GWL_STYLE, new IntPtr(style & ~(WS_CAPTION | WS_THICKFRAME)));
+        SetWindowPos(hWnd, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+
     /// <summary>Work area and scale of the monitor a window (or the cursor) is on.</summary>
     public static (RECT Work, double Scale) MonitorFor(IntPtr hWnd)
     {
@@ -232,7 +251,13 @@ internal static class Win32
     public const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14;
     public const uint WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105, WM_QUIT = 0x0012;
     public const uint WM_MBUTTONDOWN = 0x0207, WM_MBUTTONUP = 0x0208, WM_XBUTTONDOWN = 0x020B, WM_XBUTTONUP = 0x020C;
-    public const uint LLKHF_INJECTED = 0x10, LLMHF_INJECTED = 0x1;
+    /// <summary>
+    /// Put in dwExtraInfo of every key this app sends, so its own hooks can tell them from the
+    /// ones mouse and macro tools send, which count as the user's.
+    /// </summary>
+    public static readonly IntPtr OwnInput = 0x46454149; // "FEAI"
+    /// <summary>The same for the keys that type a text again in the right layout.</summary>
+    public static readonly IntPtr OwnRetype = 0x4645414A; // "FEAJ"
     public static readonly IntPtr HWND_MESSAGE = new(-3);
 
     [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr SetWindowsHookExW(int idHook, HookProc proc, IntPtr module, uint threadId);
@@ -243,6 +268,20 @@ internal static class Win32
     [DllImport("user32.dll")] public static extern IntPtr DispatchMessageW(ref MSG msg);
     [DllImport("user32.dll")] public static extern bool PostThreadMessageW(uint threadId, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+
+    // ── Keyboard layouts ────────────────────────────────────────────────────
+
+    public const uint WM_LBUTTONDOWN = 0x0201, WM_RBUTTONDOWN = 0x0204, WM_INPUTLANGCHANGEREQUEST = 0x0050;
+    public const uint KEYEVENTF_UNICODE = 0x4, MAPVK_VSC_TO_VK_EX = 3;
+    public const ushort VK_BACK = 0x08, VK_CAPITAL = 0x14, VK_SPACE = 0x20;
+
+    [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint threadId);
+    [DllImport("user32.dll")] public static extern int GetKeyboardLayoutList(int count, [Out] IntPtr[]? layouts);
+    [DllImport("user32.dll")] public static extern uint MapVirtualKeyExW(uint code, uint mapType, IntPtr layout);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int ToUnicodeEx(uint virtualKey, uint scanCode, byte[] keyState, [Out] char[] text, int size, uint flags, IntPtr layout);
+    [DllImport("user32.dll")] public static extern short GetKeyState(int virtualKey);
+    [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint threadId, ref GUITHREADINFO info);
 
     // ── Clipboard ownership (delayed rendering) ─────────────────────────────
 

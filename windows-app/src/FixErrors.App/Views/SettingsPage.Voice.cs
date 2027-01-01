@@ -1,6 +1,7 @@
 using FixErrors.Core;
 using FixErrorsAI.Services;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 
 namespace FixErrorsAI.Views;
 
@@ -19,6 +20,11 @@ internal sealed partial class SettingsPage
         VoiceEscSwitch.IsOn = S.VoiceEscCancels;
         VoiceBeepSwitch.IsOn = S.VoiceBeep;
         VoiceSpaceSwitch.IsOn = S.VoiceTrailingSpace;
+        foreach (var ms in Settings.VoiceSilencesMs) VoiceSilenceBox.Items.Add(Ui.Item(ms == 0 ? "Off" : $"After {ms / 1000.0:0.#} s of silence", ms.ToString()));
+        Ui.Select(VoiceSilenceBox, (Settings.VoiceSilencesMs.Contains(S.VoiceSilenceMs) ? S.VoiceSilenceMs : 0).ToString());
+        foreach (var engine in VoiceEngines.All) VoiceEngineBox.Items.Add(Ui.Item(engine.Label, engine.Id));
+        foreach (var (code, label) in VoiceEngines.Languages) VoiceLanguageBox.Items.Add(Ui.Item(label, code));
+        BuildVoiceModels();
         Unloaded += (_, _) => StopLearning(null);
         UpdateVoice();
     }
@@ -27,15 +33,19 @@ internal sealed partial class SettingsPage
     {
         var text = S.GetHotkey(Catalog.HotkeyVoice);
         VoiceTriggerText.Text = text.Length > 0 ? text : "Not set";
+        var engine = VoiceEngines.Get(S.VoiceEngine);
+        UpdateVoiceEngine(engine);
         var model = string.IsNullOrEmpty(S.GeminiModel) ? Catalog.DefaultGeminiModel : S.GeminiModel;
         var trigger = text.Length > 0 ? text : "the trigger (set one above)";
         VoiceNote.Text = $"Hold {trigger} while you speak and let go when you are done, or click it once to start and again to finish. " +
-                         $"The recording is sent to Gemini ({model}) with your API key, written down and typed at the cursor. " +
-                         $"Up to {ActionRunner.MaxRecordingSeconds / 60} minutes at a time. It is kept in memory only and never saved. " +
+                         (engine.IsLocal
+                             ? "The recording is written down on this computer and typed at the cursor. "
+                             : $"The recording is sent to Gemini ({model}) with your API key, written down and typed at the cursor. ") +
+                         $"Up to {ActionRunner.MaxRecordingSeconds / 60} minutes at a time. The last one stays in memory for comparing and is never saved to a file. " +
                          $"{Catalog.CancelHotkey} cancels" + (S.VoiceEscCancels ? ", and so does Esc while recording." : ".");
         if (VoiceTrigger.TryParse(text, out var parsed) && parsed is { Modifiers: HotkeyModifiers.None, Main.Mouse: MouseButton.Middle })
             VoiceNote.Text += " The middle button alone no longer opens links in new tabs or scrolls while voice input is on.";
-        VoiceKeyWarning.Visibility = S.VoiceEnabled && string.IsNullOrWhiteSpace(S.GeminiApiKey) ? Visibility.Visible : Visibility.Collapsed;
+        VoiceKeyWarning.Visibility = S.VoiceEnabled && !engine.IsLocal && string.IsNullOrWhiteSpace(S.GeminiApiKey) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void Voice_Toggled(object sender, RoutedEventArgs e)
@@ -52,6 +62,14 @@ internal sealed partial class SettingsPage
         UpdateVoice();
         // Installs or removes the trigger hooks and opens or closes the ready microphone.
         App.ApplyHotkeys();
+    }
+
+    private void VoiceSilence_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || !int.TryParse(Ui.TagOf(VoiceSilenceBox), out var ms)) return;
+        S.VoiceSilenceMs = ms;
+        App.Store.SaveSettings();
+        App.Main?.FlashSaved();
     }
 
     private void SaveTrigger(string value)

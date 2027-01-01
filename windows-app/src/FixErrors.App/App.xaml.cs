@@ -17,9 +17,13 @@ public partial class App : Application
 
     internal static AppStore Store { get; private set; } = null!;
     internal static AiService Ai { get; private set; } = null!;
+    /// <summary>The offline speech models and what runs them.</summary>
+    internal static VoiceModels VoiceModels { get; private set; } = null!;
+    internal static LocalVoice LocalVoice { get; private set; } = null!;
+    internal static VoiceDownloads VoiceDownloads { get; private set; } = null!;
     internal static ActionRunner Runner { get; private set; } = null!;
     internal static HostWindow Host { get; private set; } = null!;
-    /// <summary>Watches the voice trigger (a key combination or mouse button) with low-level hooks.</summary>
+    /// <summary>Watches the voice trigger (a key combination or mouse button) and two spaces in a row with low-level hooks.</summary>
     internal static InputHook VoiceHook { get; private set; } = null!;
     internal static MainWindow? Main { get; private set; }
     internal static bool Quitting { get; private set; }
@@ -77,9 +81,12 @@ public partial class App : Application
         Look.ApplyAccent(this);
         Win32.AllowDarkMenus();
         Ai = new AiService(Store, new ModelLimiter(Store));
+        VoiceModels = new VoiceModels(Path.Combine(Store.Directory, "voice"));
+        LocalVoice = new LocalVoice(VoiceModels);
+        VoiceDownloads = new VoiceDownloads(VoiceModels, LocalVoice);
         Host = new HostWindow(DispatcherQueue.GetForCurrentThread());
         VoiceHook = new InputHook(DispatcherQueue.GetForCurrentThread());
-        Runner = new ActionRunner(Store, Ai, Host);
+        Runner = new ActionRunner(Store, Ai, LocalVoice, Host);
 
         Host.HotkeyPressed += id =>
         {
@@ -89,6 +96,7 @@ public partial class App : Application
         Host.ForegroundChanged += ApplyAppBlock;
         Host.CancelPressed += Runner.CancelActive;
         VoiceHook.Edge += Runner.OnVoiceTrigger;
+        VoiceHook.UndoLayoutFix += fix => _ = Runner.UndoLayoutFixAsync(fix);
         Host.TrayClicked += ToggleMainWindow;
         Host.ShowRequested += ShowMainWindow;
         Host.TrayMenuRequested += ShowTrayMenu;
@@ -178,6 +186,7 @@ public partial class App : Application
         var problems = Host.ApplyHotkeys(hotkeys);
         var trigger = VoiceTriggerFor(hotkeys, problems);
         VoiceHook.SetTrigger(trigger, settings.VoiceEscCancels);
+        VoiceHook.SetLayoutFix(settings.LayoutDoubleSpace, settings.GetHotkey(Catalog.HotkeyUndo));
         Runner.ApplyVoiceSettings(trigger != null);
         HotkeyProblems = problems;
         ApplyAppBlock();
@@ -221,6 +230,8 @@ public partial class App : Application
         var blocked = InDisabledApp();
         Host.SetBlocked(blocked);
         VoiceHook.SetBlocked(blocked);
+        // Asked only when it matters: finding out the program takes a moment.
+        VoiceHook.SetLayoutBlocked(Store.Settings.LayoutDoubleSpace && !Catalog.FixesLayoutIn(Win32.ProcessName(Win32.GetForegroundWindow()), blocked));
     }
 
     /// <summary>Adds or removes the app from the current user's startup programs.</summary>

@@ -30,6 +30,9 @@ internal sealed partial class ToastCard : UserControl
         _border = Root.BorderBrush;
     }
 
+    /// <summary>The message's own background; null while it shows the window's.</summary>
+    public Brush? Fill => Root.Background;
+
     public bool IsRecordingShown => VoicePanel.Visibility == Visibility.Visible;
 
     /// <param name="solid">Draw the theme's own background. The window leaves it out to let its acrylic show.</param>
@@ -64,7 +67,7 @@ internal sealed partial class ToastCard : UserControl
         if (Look.Message(kind, settings) is { } look)
         {
             Root.Background = new SolidColorBrush(look.Background);
-            Root.BorderBrush = new SolidColorBrush(Colors.Transparent);
+            Root.BorderBrush = Root.Background;
             Title.Foreground = Detail.Foreground = Clock.Foreground = new SolidColorBrush(look.Text);
             Circle.Foreground = Spinner.Foreground = new SolidColorBrush(look.Icon);
             Sign.Foreground = new SolidColorBrush(Look.IsLight(look.Icon) ? Colors.Black : Colors.White);

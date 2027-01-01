@@ -150,6 +150,9 @@
                              Description="When nothing is selected, the fix shortcut selects everything in the field (Ctrl+A) and fixes that">
                 <ToggleSwitch x:Name="AutoSelectSwitch" Style="{StaticResource RowSwitch}" Toggled="Setting_Changed" />
             </views:SettingRow>
+            <views:SettingRow x:Name="LayoutSpaceRow" Glyph="&#xE765;" Header="Fix the keyboard layout with two spaces">
+                <ToggleSwitch x:Name="LayoutSpaceSwitch" Style="{StaticResource RowSwitch}" Toggled="LayoutSpace_Toggled" />
+            </views:SettingRow>
             <views:SettingRow Glyph="&#xE7E8;" Header="Start with Windows"
                              Description="Hidden in the tray">
                 <ToggleSwitch x:Name="AutoStartSwitch" Style="{StaticResource RowSwitch}" Toggled="AutoStart_Toggled" />
@@ -158,7 +161,7 @@
             <Border Style="{StaticResource Card}">
                 <StackPanel Spacing="12">
                     <TextBlock Style="{StaticResource Muted}"
-                               Text="While one of these programs is in front, the shortcuts do nothing here and the program receives the keys itself." />
+                               Text="While one of these programs is in front, the shortcuts do nothing here and the program receives the keys itself. In browsers, fixing the layout with two spaces still works." />
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -249,7 +252,20 @@
             </views:SettingRow>
             <TextBlock x:Name="VoiceKeyWarning" Visibility="Collapsed" TextWrapping="Wrap" Margin="1,4,0,4"
                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                       Text="Voice input needs a Gemini API key, also when LM Studio is your provider." />
+                       Text="Gemini needs an API key here, also when LM Studio is your provider." />
+            <TextBlock Text="Speech recognition" Style="{StaticResource GroupTitle}" />
+            <views:SettingRow x:Name="VoiceEngineRow" Glyph="&#xE99A;" Header="Written down by">
+                <ComboBox x:Name="VoiceEngineBox" Width="320" SelectionChanged="VoiceEngine_Changed" />
+            </views:SettingRow>
+            <views:SettingRow x:Name="VoiceLanguageRow" Glyph="&#xE774;" Header="Spoken language"
+                              Description="You can also change it in the message while recording">
+                <ComboBox x:Name="VoiceLanguageBox" Width="320" SelectionChanged="VoiceEngine_Changed" />
+            </views:SettingRow>
+            <StackPanel x:Name="VoiceModelRows" Spacing="4" />
+            <views:SettingRow Glyph="&#xE9D5;" Header="Compare on your last recording"
+                              Description="Writes it down with Gemini and every downloaded model, side by side. This sends the recording to Gemini if you have a key">
+                <Button x:Name="VoiceCompareButton" Content="Compare" Click="VoiceCompare_Click" />
+            </views:SettingRow>
             <TextBlock Text="Trigger" Style="{StaticResource GroupTitle}" />
             <Border Style="{StaticResource Card}">
                 <StackPanel Spacing="8">
@@ -277,9 +293,13 @@
                 </StackPanel>
             </Border>
             <TextBlock Text="Options" Style="{StaticResource GroupTitle}" />
-            <views:SettingRow Glyph="&#xE70F;" Header="Fix grammar and punctuation"
+            <views:SettingRow x:Name="VoiceFixRow" Glyph="&#xE70F;" Header="Fix grammar and punctuation"
                              Description="Also leaves out filler words and false starts. Off: written down word for word">
                 <ToggleSwitch x:Name="VoiceFixSwitch" Style="{StaticResource RowSwitch}" Toggled="Voice_Toggled" />
+            </views:SettingRow>
+            <views:SettingRow Glyph="&#xE916;" Header="Stop by itself"
+                             Description="When you started with a click: once you stop speaking for this long, the text is written down. While you hold the trigger, only letting go ends it">
+                <ComboBox x:Name="VoiceSilenceBox" Width="220" SelectionChanged="VoiceSilence_Changed" />
             </views:SettingRow>
             <views:SettingRow Glyph="&#xE720;" Header="Keep the microphone ready"
                              Description="Keeps the half second before you press, so the first word is not cut. The microphone stays open while voice input is on; nothing is sent until you press">

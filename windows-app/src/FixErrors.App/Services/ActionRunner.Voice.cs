@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using FixErrors.Core;
 using FixErrorsAI.Native;
 using FixErrorsAI.Views;
@@ -8,7 +9,7 @@ namespace FixErrorsAI.Services;
 
 // Voice input. The trigger's presses and releases go through VoiceControl (the rules:
 // hold to talk, click to toggle, one recording at a time), which calls back here for
-// the microphone, Gemini, the paste and what the user sees.
+// the microphone, the speech recognition, the paste and what the user sees.
 internal sealed partial class ActionRunner : IVoiceParts
 {
     public const int MaxRecordingSeconds = 120;
@@ -20,9 +21,13 @@ internal sealed partial class ActionRunner : IVoiceParts
     private DispatcherTimer? _recordingLimit, _levelTimer;
     private IntPtr _voiceTarget;
     private bool _triggerActive;
+    private byte[]? _lastRecording;
+    private VoiceCompareWindow? _compare;
 
     private VoiceControl Voice => _voice ??= new VoiceControl(this);
     private MicCapture Mic => _mic ??= new MicCapture(_feed);
+
+    private VoiceEngine Engine => VoiceEngines.Get(store.Settings.VoiceEngine);
 
     public bool IsRecording => _voice?.State == VoiceState.Recording;
 
@@ -82,12 +87,35 @@ internal sealed partial class ActionRunner : IVoiceParts
     {
         var settings = store.Settings;
         var trigger = settings.GetHotkey(Catalog.HotkeyVoice);
-        var message = latched ? $"Press {(trigger.Length > 0 ? trigger : "Done")} again when you are done." : "Let go when you are done.";
+        var message = latched ? $"Press {(trigger.Length > 0 ? trigger : "Done")} again when you are done{(settings.VoiceSilenceMs > 0 ? $", or stay silent for {settings.VoiceSilenceMs / 1000.0:0.#} s" : "")}." : "Let go when you are done.";
         if (settings.VoiceEscCancels) message += " Esc cancels.";
-        Toast.Show(ToastKind.Recording, "Listening…", message, 0,
-            new ToastButton("Done", () => Voice.Input(VoiceInput.Stop, Now), Accent: true),
-            new ToastButton("Cancel", () => Voice.Input(VoiceInput.Cancel, Now)));
+        var buttons = new List<ToastButton>
+        {
+            new("Done", () => Voice.Input(VoiceInput.Stop, Now), Accent: true),
+            new("Cancel", () => Voice.Input(VoiceInput.Cancel, Now))
+        };
+        if (Engine.Id == VoiceEngines.TinyAsr) buttons.Add(new(VoiceEngines.LanguageLabel(settings.VoiceLanguage), NextVoiceLanguage));
+        Toast.Show(ToastKind.Recording, "Listening…", message, 0, [.. buttons]);
         Toast.SetVoice(recording: true, private_: true);
+    }
+
+    // The language is only needed once the recording ends, so it can still be changed during it.
+    private void NextVoiceLanguage()
+    {
+        if (!IsRecording) return;
+        store.Settings.VoiceLanguage = VoiceEngines.NextLanguage(store.Settings.VoiceLanguage);
+        store.SaveSettings();
+        PrepareVoice();
+        ShowRecording(Voice.Latched);
+    }
+
+    /// <summary>Loads the offline model while the user is still speaking.</summary>
+    private async void PrepareVoice()
+    {
+        var engine = Engine;
+        if (!engine.IsLocal) return;
+        try { await localVoice.PrepareAsync(engine, VoiceEngines.Language(store.Settings.VoiceLanguage)); }
+        catch (Exception error) { App.Log(error); } // said when the recording is written down
     }
 
     // ── IVoiceParts ─────────────────────────────────────────────────────────
@@ -95,9 +123,15 @@ internal sealed partial class ActionRunner : IVoiceParts
     bool IVoiceParts.StartRecording()
     {
         var settings = store.Settings;
-        if (string.IsNullOrWhiteSpace(settings.GeminiApiKey))
+        var engine = Engine;
+        if (engine.IsLocal && !localVoice.IsReady(engine))
         {
-            Toast.Show(ToastKind.Error, "Voice input needs a key", "It uses Gemini. Add your Gemini API key in Settings.", 7000);
+            Toast.Show(ToastKind.Error, $"{engine.Label} is not ready", "Download its model in Settings → Voice input, or choose another one there.", 7000);
+            return false;
+        }
+        if (!engine.IsLocal && string.IsNullOrWhiteSpace(settings.GeminiApiKey))
+        {
+            Toast.Show(ToastKind.Error, "Voice input needs a key", "It uses Gemini. Add your Gemini API key in Settings, or choose an offline model under Voice input.", 7000);
             return false;
         }
         _voiceTarget = Win32.GetForegroundWindow();
@@ -123,12 +157,29 @@ internal sealed partial class ActionRunner : IVoiceParts
             _recordingLimit = new DispatcherTimer { Interval = TimeSpan.FromSeconds(MaxRecordingSeconds) };
             _recordingLimit.Tick += (_, _) => Voice.Input(VoiceInput.Stop, Now);
             _levelTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
-            _levelTimer.Tick += (_, _) => Toast.PushLevel(_feed.Level, _recordingClock.Elapsed);
+            _levelTimer.Tick += (_, _) =>
+            {
+                Toast.PushLevel(_feed.Level, _recordingClock.Elapsed);
+                StopWhenSilent();
+            };
         }
         _recordingLimit.Start();
         _levelTimer!.Start();
         ShowRecording(latched: false);
+        PrepareVoice();
         return true;
+    }
+
+    /// <summary>Ends a clicked recording once the user goes quiet. While the trigger is held, only letting go ends it.</summary>
+    private void StopWhenSilent()
+    {
+        var pause = store.Settings.VoiceSilenceMs;
+        if (pause <= 0 || !IsRecording || !Voice.Latched) return;
+        switch (_feed.Silence(pause))
+        {
+            case SilenceVerdict.Finished: Voice.Input(VoiceInput.Stop, Now); break;
+            case SilenceVerdict.NothingHeard: Voice.Input(VoiceInput.NothingHeard, Now); break;
+        }
     }
 
     void IVoiceParts.StopRecording(VoiceStop how)
@@ -142,11 +193,15 @@ internal sealed partial class ActionRunner : IVoiceParts
             _ = FinishRecordingAsync();
             return;
         }
-        _feed.End(out _);
+        _feed.End(out var silent);
         CloseMicUnlessReady();
-        Toast.Show(ToastKind.Info, how == VoiceStop.Cancel ? "Cancelled" : "Nothing heard", how == VoiceStop.Cancel ? "Nothing was typed." : "That was too short.", 3000);
+        if (how == VoiceStop.NothingHeard && silent) ShowMicrophoneSilent();
+        else Toast.Show(ToastKind.Info, how == VoiceStop.Cancel ? "Cancelled" : "Nothing heard", how == VoiceStop.TooShort ? "That was too short." : "Nothing was typed.", 3000);
         Toast.SetVoice(recording: false, private_: true);
     }
+
+    private void ShowMicrophoneSilent() =>
+        Toast.Show(ToastKind.Error, "The microphone sent only silence", "Check that it is not muted, and that Windows Settings → Privacy & security → Microphone lets desktop apps use it.", 10000);
 
     void IVoiceParts.CancelFinishing()
     {
@@ -174,14 +229,15 @@ internal sealed partial class ActionRunner : IVoiceParts
             CloseMicUnlessReady();
             if (silent)
             {
-                Toast.Show(ToastKind.Error, "The microphone sent only silence", "Check that it is not muted, and that Windows Settings → Privacy & security → Microphone lets desktop apps use it.", 10000);
+                ShowMicrophoneSilent();
                 return;
             }
 
+            _lastRecording = pcm;
+            var engine = Engine;
             var watch = Stopwatch.StartNew();
-            var result = await ai.TranscribeAsync(Wav.FromPcm16(pcm), settings.VoiceFixGrammar, job.Cancel.Token);
+            var (spoken, tokens, problem) = await WriteDownAsync(engine, pcm, job.Cancel.Token);
             job.Cancel.Token.ThrowIfCancellationRequested();
-            var spoken = result.Text.Trim();
             if (spoken.Length == 0)
             {
                 Toast.Show(ToastKind.Info, "Nothing heard", "Nothing was typed.", 4000);
@@ -191,8 +247,9 @@ internal sealed partial class ActionRunner : IVoiceParts
             var text = settings.VoiceTrailingSpace ? spoken + " " : spoken;
             var paste = await SelectionService.PasteAsync(_voiceTarget, text);
             // Dictation has no "before" text.
-            Record("", spoken, Catalog.Voice, new TextRun(spoken, result.Tokens, watch.ElapsedMilliseconds), paste.Applied, paste.Error);
-            ShowOutcome(paste, _voiceTarget, "", text, "Typed what you said");
+            Record("", spoken, Catalog.Voice, new TextRun(spoken, tokens, watch.ElapsedMilliseconds, engine.Id), paste.Applied, paste.Error);
+            ToastButton[] more = CanCompare ? [new ToastButton("Compare", OpenCompare)] : [];
+            ShowOutcome(paste, _voiceTarget, "", text, "Typed what you said", problem, more);
             Toast.SetVoice(recording: false, private_: true);
         }
         catch (OperationCanceledException)
@@ -218,6 +275,48 @@ internal sealed partial class ActionRunner : IVoiceParts
             // The next press of the trigger may start a new recording.
             Voice.Finished();
         }
+    }
+
+    /// <summary>
+    /// The recording as text. An offline engine writes the words as they were said; the configured
+    /// AI then fixes them if wanted, and when it cannot, the words are typed as they are.
+    /// </summary>
+    private async Task<(string Text, TokenUsage? Tokens, string Problem)> WriteDownAsync(VoiceEngine engine, byte[] pcm, CancellationToken ct)
+    {
+        var settings = store.Settings;
+        if (!engine.IsLocal)
+        {
+            var result = await ai.TranscribeAsync(Wav.FromPcm16(pcm), settings.VoiceFixGrammar, ct);
+            return (result.Text.Trim(), result.Tokens, "");
+        }
+        var said = (await localVoice.TranscribeAsync(engine, VoiceEngines.Language(settings.VoiceLanguage), pcm, ct)).Text;
+        if (said.Length == 0 || !settings.VoiceFixGrammar) return (said, null, "");
+        try
+        {
+            var result = await ai.CallConfiguredAsync(said, Catalog.FixGrammar, ct);
+            return result.Text.Trim() is { Length: > 0 } better ? (better, result.Tokens, "") : (said, result.Tokens, "The grammar was not fixed.");
+        }
+        catch (Exception error) when (!ct.IsCancellationRequested)
+        {
+            if (error is not (InvalidOperationException or HttpRequestException or RequestTimeoutException or JsonException)) App.Log(error);
+            return (said, null, "The grammar was not fixed: " + error.Message);
+        }
+    }
+
+    // ── Comparing the engines ───────────────────────────────────────────────
+
+    /// <summary>True once something was dictated and there is an offline engine to compare with.</summary>
+    public bool CanCompare => _lastRecording != null && VoiceEngines.All.Any(localVoice.IsReady);
+
+    /// <summary>Writes the last recording down with every engine, side by side.</summary>
+    public void OpenCompare()
+    {
+        if (_lastRecording is not { } pcm) return;
+        Toast.Dismiss();
+        _compare?.Close();
+        _compare = new VoiceCompareWindow(pcm);
+        _compare.Closed += (sender, _) => { if (ReferenceEquals(_compare, sender)) _compare = null; };
+        Ui.BringToFront(_compare);
     }
 
     private void ShutdownVoice()

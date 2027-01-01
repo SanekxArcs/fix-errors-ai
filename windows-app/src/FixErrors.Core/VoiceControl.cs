@@ -16,6 +16,8 @@ public enum VoiceInput
     Release,
     /// <summary>End the recording and type it, whatever the trigger does (Done button, length limit).</summary>
     Stop,
+    /// <summary>Nobody spoke: end the recording without writing it down.</summary>
+    NothingHeard,
     /// <summary>End the recording without typing anything (Esc, Cancel button).</summary>
     Cancel
 }
@@ -25,6 +27,7 @@ public enum VoiceStop
     /// <summary>Write it down and type it, then call <see cref="VoiceControl.Finished"/>.</summary>
     Keep,
     Cancel,
+    NothingHeard,
     /// <summary>Shorter than <see cref="VoiceControl.MinSeconds"/>: nothing could have been said.</summary>
     TooShort
 }
@@ -91,6 +94,9 @@ public sealed class VoiceControl(IVoiceParts parts)
                         return;
                     case VoiceInput.Stop:
                         Stop(time, VoiceStop.Keep);
+                        return;
+                    case VoiceInput.NothingHeard:
+                        Stop(time, VoiceStop.NothingHeard);
                         return;
                     case VoiceInput.Cancel:
                         Stop(time, VoiceStop.Cancel);
