@@ -5,8 +5,8 @@ import java.io.File
 import java.util.zip.GZIPInputStream
 
 /**
- * The bridge to TinyASR (tinyasr-jni/). It is GPL-licensed, so the library is not part of
- * the app's own code or releases: it is there only in a build made with it.
+ * The bridge to TinyASR (tinyasr-jni/). The library is GPL-licensed and built separately:
+ * the releases have it for 64-bit phones, a local build only after tinyasr-jni/build.sh.
  */
 object TinyAsr {
     val isIncluded: Boolean by lazy { runCatching { System.loadLibrary("tinyasr_jni") }.isSuccess }

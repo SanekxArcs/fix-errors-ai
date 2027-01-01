@@ -41,6 +41,11 @@ jobs:
             echo "No signing key configured: the APK is signed with a throwaway debug key."
           fi
 
+      - name: Build the TinyASR library
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}" bash tinyasr-jni/build.sh
+
       - name: Test and build
         env:
           SIGNING_STOREPASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -54,6 +59,10 @@ jobs:
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk dist/fix-errors-ai.apk
+          # The speech recognition and the licence it is passed on under must be inside.
+          unzip -l dist/fix-errors-ai.apk > dist/files.txt
+          grep -q 'lib/arm64-v8a/libtinyasr_jni.so' dist/files.txt
+          grep -q 'assets/licenses/GPL-3.0.txt' dist/files.txt
 
       - uses: actions/upload-artifact@v4
         with:
@@ -68,4 +77,5 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/fix-errors-ai.apk \
             --title "Fix Errors AI for Android $GITHUB_REF_NAME" \
+            --notes "The APK contains TinyASR and is passed on under GPL-3.0-or-later. Its source code is this repository at the tag $GITHUB_REF_NAME: see [LICENSING.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/android-app/LICENSING.md)." \
             --generate-notes

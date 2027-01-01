@@ -33,8 +33,8 @@ android {
         applicationId = "com.sanekxarcs.fixerrors"
         minSdk = 26
         targetSdk = 34
-        versionCode = tagVersion?.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch } ?: 10800
-        versionName = tagVersion?.let { (major, minor, patch) -> "$major.$minor.$patch" } ?: "1.8.0"
+        versionCode = tagVersion?.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch } ?: 10801
+        versionName = tagVersion?.let { (major, minor, patch) -> "$major.$minor.$patch" } ?: "1.8.1"
     }
 
     signingConfigs {
@@ -56,7 +56,7 @@ android {
         }
     }
 
-    // TinyASR is GPL, so its library is only in builds made with it: see tinyasr-jni/README.md.
+    // TinyASR's library is built separately, on GitHub Actions too. It is GPL: see LICENSING.md.
     sourceSets["main"].jniLibs.directories.add(rootProject.file("tinyasr-jni/out").path)
 
     compileOptions {

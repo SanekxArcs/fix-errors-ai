@@ -2,9 +2,9 @@
 
 A small bridge between the app and [TinyASR](https://github.com/dkaraush/tinyasr), the offline speech recognition used by Telegram.
 
-TinyASR and its models are licensed under GPL-3.0-or-later, while this app is MIT. So the library is **not** part of the app or its releases: an APK that contains it may only be passed on under the terms of the GPL.
+TinyASR and its models are licensed under GPL-3.0-or-later, while this app's own code is MIT. An APK that contains the library may only be passed on under the terms of the GPL, and that is how the releases are published: see [LICENSING.md](../LICENSING.md). GitHub Actions builds the library for them with `build.sh`.
 
-To use it in your own build:
+To have it in your own build:
 
 ```bash
 rustup target add aarch64-linux-android x86_64-linux-android

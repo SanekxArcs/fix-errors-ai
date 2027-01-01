@@ -52,7 +52,7 @@ object Voice {
 
     /** Why this phone or this build cannot run an engine, or null when it can. */
     fun missing(engine: VoiceEngine): String? = when (engine.id) {
-        VoiceEngines.TINY_ASR -> if (TinyAsr.isIncluded) null else "Not part of this build of the app. The README says how to add it."
+        VoiceEngines.TINY_ASR -> if (TinyAsr.isIncluded) null else "Not available: it needs a 64-bit phone and a build of the app that includes it."
         VoiceEngines.PARAKEET -> when {
             !enoughForParakeet -> "This phone does not have enough memory for it."
             !ParakeetModel.isIncluded -> "It does not support this phone's processor."

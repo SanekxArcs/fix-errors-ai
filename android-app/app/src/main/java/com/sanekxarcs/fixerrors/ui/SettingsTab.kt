@@ -287,6 +287,7 @@ fun SettingsTab() {
                 OutlinedButton(onClick = { context.openUrl("https://github.com/SanekxArcs/fix-errors-ai") }) { Text("GitHub") }
                 OutlinedButton(onClick = { context.openUrl("https://pay.o-d.dev/?project=fix-errors-ai&lang=en") }) { Text("Leave a tip") }
             }
+            TextButton(onClick = { context.openUrl("https://github.com/SanekxArcs/fix-errors-ai/blob/main/android-app/LICENSING.md") }) { Text("Licences") }
             Muted("Changes are saved automatically.")
         }
 

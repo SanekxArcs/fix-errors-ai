@@ -158,7 +158,7 @@ Choose what writes your speech down in **Settings → Voice input**:
 
 The offline models write down the words as you said them. If grammar fixing is on, the text then goes to your AI provider; without a connection the words are typed as they are. History shows the engine and time of each dictation, and **Compare** writes the last recording down with every engine that is ready.
 
-TinyASR and its models are under GPL-3.0-or-later, so its library is not part of this app or its releases. [`tinyasr-jni`](tinyasr-jni/README.md) says how to add it to your own build. Parakeet is licensed under CC-BY-4.0 and runs with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0).
+TinyASR and its models are under GPL-3.0-or-later, so the released APK is too, while the app's own code stays MIT: see [LICENSING.md](LICENSING.md). Your own builds have TinyASR only after you build its library: see [`tinyasr-jni`](tinyasr-jni/README.md). Parakeet is licensed under CC-BY-4.0 and runs with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0).
 
 ## Privacy
 

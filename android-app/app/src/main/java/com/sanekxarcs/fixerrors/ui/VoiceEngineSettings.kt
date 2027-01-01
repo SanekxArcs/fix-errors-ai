@@ -35,7 +35,9 @@ fun VoiceEngineSettings(settings: Settings, update: (Settings) -> Unit) {
 
     Dropdown("Speech recognition", ENGINES, engine.id, { update(settings.copy(voiceEngine = it)) })
     if (engine.isLocal && !Voice.isReady(engine)) {
-        Text("Download its model below before you use it.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        Text(
+            if (Voice.missing(engine) == null) "Download its model below before you use it." else "It does not work here. Choose another one.",
+            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }
     if (engine.id == VoiceEngines.TINY_ASR) {
         Dropdown("Spoken language", LANGUAGES, VoiceEngines.language(settings.voiceLanguage).code, { update(settings.copy(voiceLanguage = it)) })

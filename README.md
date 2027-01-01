@@ -204,4 +204,4 @@ The Gemini model list and the default prompts are duplicated in `extension for b
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The released Android APK also contains TinyASR and is passed on under GPL-3.0-or-later: see [android-app/LICENSING.md](android-app/LICENSING.md).
