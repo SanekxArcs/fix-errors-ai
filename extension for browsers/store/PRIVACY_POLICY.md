@@ -9,7 +9,7 @@ how.
 
 ## Who runs this
 
-Fix Errors AI is developed and maintained by Oleksandr Dzisiak. Contact:
+Fix Errors AI is developed and maintained by Sanekx Arcs. Contact:
 oleksandr.dzisiak@gmail.com.
 
 ## What the extension does with your data
