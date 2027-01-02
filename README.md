@@ -13,7 +13,7 @@
   <a href="https://github.com/SanekxArcs/fix-errors-ai/stargazers"><img alt="GitHub stars" src="https://shieldcn.dev/github/stars/SanekxArcs/fix-errors-ai.svg?variant=secondary" /></a>
   <a href="https://github.com/SanekxArcs/fix-errors-ai/commits/main"><img alt="Last commit" src="https://shieldcn.dev/github/last-commit/SanekxArcs/fix-errors-ai.svg?variant=secondary" /></a>
   <img alt="Extension 2.3.0" src="https://shieldcn.dev/badge/extension-2.3.0-16A34A.svg?variant=secondary&logo=googlechrome" />
-  <img alt="Desktop 1.2.0" src="https://shieldcn.dev/badge/desktop-1.2.0-0078D4.svg?variant=secondary&logo=electron" />
+  <img alt="Windows app 1.3.0" src="https://shieldcn.dev/badge/windows-1.3.0-0078D4.svg?variant=secondary" />
   <img alt="Bring your own AI" src="https://shieldcn.dev/badge/AI-bring%20your%20own-F59E0B.svg?variant=secondary&logo=googlegemini" />
   <img alt="No servers" src="https://shieldcn.dev/badge/servers-none-7C3AED.svg?variant=secondary&logo=shield" />
 </p>
@@ -40,13 +40,14 @@ They share the same actions, the same prompts and the same "bring your own AI" m
 
 - **It edits in place.** The result replaces your selection right inside Gmail, Slack, Jira, Notion, a form, anything. No copy and paste round trip.
 - **Your key, your data.** There is no service in the middle. Text goes straight from your browser to Google Gemini or to LM Studio on your own machine. Settings, prompts and history never leave the device.
-- **Zero footprint until you ask.** No content script on every page. The extension injects itself into the active tab only when you trigger an action, inside an isolated shadow root.
+- **Zero footprint until you ask.** While voice input is off, there is no content script on every page: the extension injects itself into the active tab only when you trigger an action, inside an isolated shadow root. Voice input is off by default. Turning it on asks for access to all websites, because the mic button has to appear on every page.
 - **Budget guard rails.** Optional per-minute and per-day limits on requests and tokens, reserved before each call, so retries and parallel requests cannot blow past your quota.
 - **Fallback provider.** Gemini can fall back to LM Studio, and LM Studio to Gemini or another local model, when the primary fails or hits its budget.
 - **Your own action list.** Add prompts and translations, rename, rewrite, reorder or delete any action. The menus follow your list.
 - **Words to keep.** Names, brands and terms the AI must leave exactly as you write them.
 - **Undo.** One click on the notification puts your original text back, as long as you have not edited it since.
 - **It shows what was wrong.** After a grammar fix the toast names the corrections, History highlights the changed words, and the Mistakes tab lists what you get wrong most often. All of it is worked out on your device and can be exported as JSON.
+- **Voice input (beta).** Dictate into a text field and let AI fix the grammar. The extension uses the browser's speech recognition; the Windows and Android apps use Gemini or an offline model. Off by default everywhere.
 - **Review mode.** `Alt+Shift+R` opens a panel with your text and an editable result before anything is applied.
 
 ## What it can do
@@ -88,6 +89,7 @@ Select text on any page, then right-click → **AI Text Tools**, or press:
 | `Alt+Shift+R` | Review panel: edit the result before applying |
 | `Alt+Shift+Esc` | Cancel the running request; your text stays untouched |
 | not set | Undo the last change (set the keys at `chrome://extensions/shortcuts`) |
+| not set | Voice input (beta): dictate into the clicked text field (turn it on in Settings, set the keys on the same page) |
 
 ### Windows and Android
 
@@ -184,6 +186,8 @@ npm run test:e2e    # builds the extension and drives it with Playwright
 
 - Settings, prompts and history live on your device only: `chrome.storage.local` in the extension, `%LOCALAPPDATA%\FixErrorsAI` on Windows, app storage on Android.
 - Text you act on is sent only to the provider you configured: Google Gemini, or your own LM Studio server.
+- Voice input in the Windows and Android apps: with Gemini, the recording is sent to Google. With an offline model, the audio stays on your device; if grammar fixing is on, the text then goes to your AI provider.
+- Voice input in the extension: your browser's speech recognition handles the audio (Chrome sends it to Google). If AI cleanup is on, the text then goes to your AI provider.
 - Nothing is collected, sold or shared. There are no servers in this project.
 
 Full text: [`extension for browsers/store/PRIVACY_POLICY.md`](extension%20for%20browsers/store/PRIVACY_POLICY.md).
